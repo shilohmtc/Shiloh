@@ -4,14 +4,18 @@ const dns = require('node:dns').promises;
 const { pool } = require('../db/pool');
 const logger = require('../lib/logger');
 const { resolveCalendarAuthority } = require('./calendarAuthorization');
-const { isDerivedGlobalCoordinator } = require('./workspaceBookingRequestRouting');
+const { isDerivedGlobalCoordinator, listUnresolvedBookingRequests } = require('./workspaceBookingRequestRouting');
 const { validEndpoint, parseVapid, vapidAuthorization, safePushRequest, boundedPushTimeoutMs } = require('./myShilohPush');
 
-function createWorkspacePushService({ db=pool, env=process.env, send=safePushRequest, resolveHost=(...args)=>dns.lookup(...args) }={}) {
-  async function permitted(adminId) {
+function createWorkspacePushService({ db=pool, env=process.env, send=safePushRequest, resolveHost=(...args)=>dns.lookup(...args), listBookingRequests=listUnresolvedBookingRequests }={}) {
+  async function coordinator(adminId) {
     const id=Number(adminId);
-    if (!Number.isSafeInteger(id)||id<=0) return false;
-    return isDerivedGlobalCoordinator(await resolveCalendarAuthority(db,id));
+    if (!Number.isSafeInteger(id)||id<=0) return null;
+    const principal=await resolveCalendarAuthority(db,id);
+    return isDerivedGlobalCoordinator(principal) ? principal : null;
+  }
+  async function permitted(adminId) {
+    return Boolean(await coordinator(adminId));
   }
   function config() {
     try { const key=parseVapid(env); return { configured:Boolean(key),publicKey:key?.publicKey||null }; }
@@ -41,7 +45,8 @@ function createWorkspacePushService({ db=pool, env=process.env, send=safePushReq
     return { enabled:result.rowCount>0 };
   }
   async function pending({adminId,endpoint}) {
-    if (!await permitted(adminId)) return { count:0 };
+    const principal = await coordinator(adminId);
+    if (!principal) return { count:0 };
     const target=validEndpoint(endpoint);
     if (!target) return { count:0 };
     const rows=await db.query(`SELECT id,last_notification_id FROM workspace_push_subscriptions WHERE admin_id=$1 AND endpoint=$2 AND enabled=TRUE LIMIT 1`,[Number(adminId),target]);
@@ -52,7 +57,21 @@ function createWorkspacePushService({ db=pool, env=process.env, send=safePushReq
     // Match My Shiloh's freshness window. A full page may omit newer categories; keep that alert generic.
     const describe = events.rowCount < 5 && events.rows.every(event => event.recent === true);
     const categories = describe ? [...new Set(events.rows.map(event => /^(planning|handoff|booking_request):[1-9]\d*$/.exec(String(event.event_key || ''))?.[1]).filter(Boolean))] : [];
-    return { count:events.rowCount, categories };
+    const context = { count:events.rowCount, categories };
+    if (context.count !== 1 || categories[0] !== 'booking_request') return context;
+    const appointmentId = Number(events.rows[0].event_key.split(':')[1]);
+    if (!Number.isSafeInteger(appointmentId)) return context;
+    try {
+      // Use the same scoped queue as Workspace, including its grouped request card.
+      // The worker gets only a navigation reference and never receives request details.
+      const requests = await listBookingRequests({ db, principal });
+      const request = requests.find(item => item.appointmentId === appointmentId
+        || item.members?.some(member => member.appointmentId === appointmentId));
+      if (request?.effectiveStatus === 'pending') context.bookingRequestId = request.appointmentId;
+    } catch (error) {
+      logger.warn({ err:error }, 'Workspace booking alert context unavailable');
+    }
+    return context;
   }
   async function queue(eventKey, { adminIds = null } = {}) {
     const result = { queued: 0, accepted: 0, failed: 0 };

@@ -126,7 +126,15 @@ function workspacePwaOfflineDocument() {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#17382d"><title>Shiloh — connection required</title><style>*{box-sizing:border-box}body{margin:0;background:#f7f5ef;color:#20322b;font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.offline-shell{min-height:100vh;display:grid;place-items:center;padding:24px}.offline-card{width:min(440px,100%);padding:24px;border:1px solid #dfe5df;border-radius:18px;background:#fffdf9;box-shadow:0 8px 28px rgba(32,50,43,.08)}h1{margin:0 0 10px;font-size:1.5rem}p{margin:0 0 18px;color:#6c7d75;line-height:1.5}.retry{min-height:44px;border:1px solid #496b5a;border-radius:999px;padding:10px 16px;background:#496b5a;color:#fff;font:inherit;font-weight:750;cursor:pointer}</style></head><body><main class="offline-shell"><section class="offline-card" data-shiloh-pwa-offline><h1>Shiloh needs a live connection</h1><p>Protected Workspace information is not stored for offline use. Reconnect, then retry to refresh current clinic data and access.</p><button class="retry" type="button" onclick="location.reload()">Retry</button></section></main></body></html>`;
 }
 
-function workspaceAlertDescription(result) {
+function workspaceAlertBookingRequestId(result) {
+  const id = result?.bookingRequestId;
+  return result?.count === 1 && Array.isArray(result.categories)
+    && result.categories.length === 1 && result.categories[0] === 'booking_request'
+    && Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+function workspaceAlertDescription(result, bookingRequestId = workspaceAlertBookingRequestId(result)) {
+if(bookingRequestId)return 'Booking request needs review.';
 const fallback='Open Workspace to review updates.';
 if(!Number.isInteger(result?.count)||result?.count<1||!Array.isArray(result.categories))return fallback;
 const labels={booking_request:'Booking request update',planning:'Appointment planning update',handoff:'Reception update'};
@@ -142,9 +150,10 @@ function workspacePwaServiceWorkerScript() {
   // A push wake must display even when a staff session has expired or the network is unavailable.
   // Category-only context never includes client records. A bounded fallback keeps every wake visible.
   // Opening Workspace still requires canonical staff authority.
-  return script + workspaceBadgeWorkerScript() + `${workspaceAlertDescription.toString()}
-async function workspaceAlertBody(){
-const fallback='Open Workspace to review updates.';
+  return script + workspaceBadgeWorkerScript() + `${workspaceAlertBookingRequestId.toString()}
+${workspaceAlertDescription.toString()}
+async function workspaceAlertContext(){
+const fallback={body:workspaceAlertDescription(null),data:{url:'/calendar/workspace'}};
 let timer;
 const controller=new AbortController();
 try{return await Promise.race([(async()=>{
@@ -153,10 +162,11 @@ if(!subscription)return fallback;
 const response=await fetch('/calendar/pwa/push/pending',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:subscription.endpoint}),signal:controller.signal});
 if(!response.ok)return fallback;
 const result=await response.json();
-return workspaceAlertDescription(result);
+const bookingRequestId=workspaceAlertBookingRequestId(result);
+return {body:workspaceAlertDescription(result,bookingRequestId),data:bookingRequestId?{url:'/calendar/workspace',bookingRequestId}:fallback.data};
 })(),new Promise(resolve=>{timer=setTimeout(()=>{controller.abort();resolve(fallback);},1500);})]);}catch(_error){return fallback;}finally{clearTimeout(timer);}
 }
-self.addEventListener('push',event=>{event.waitUntil(workspaceAlertBody().then(body=>self.registration.showNotification('Shiloh Workspace',{body,icon:'/calendar/pwa/icon-192.png',tag:'shiloh-workspace-attention',data:{url:'/calendar/workspace'}})));invalidateBadgeCount();event.waitUntil(updateAppBadge());});\nself.addEventListener('notificationclick',event=>{event.notification.close();event.waitUntil(self.clients.openWindow('/calendar/workspace'));});\n`;
+self.addEventListener('push',event=>{event.waitUntil(workspaceAlertContext().then(({body,data})=>self.registration.showNotification('Shiloh Workspace',{body,icon:'/calendar/pwa/icon-192.png',tag:'shiloh-workspace-attention',data})));invalidateBadgeCount();event.waitUntil(updateAppBadge());});\nself.addEventListener('notificationclick',event=>{const id=event.notification.data?.bookingRequestId;const url=Number.isSafeInteger(id)&&id>0?'/calendar/workspace?bookingRequest='+id+'#booking-request-'+id:'/calendar/workspace';event.notification.close();event.waitUntil(self.clients.openWindow(url));});\n`;
 }
 
 function workspacePushClientScript() {
