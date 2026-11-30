@@ -95,3 +95,21 @@ for (const canFinalize of [true, false]) test(`Today owns its exact visit and ou
     else assert.doesNotMatch(html, new RegExp(`data-dashboard-finalize="${outcome}"`));
   }
 });
+
+test('a notification opens the current authorized booking card or an unavailable notice', () => {
+  const dashboard = model();
+  dashboard.bookingRequests = [{
+    appointmentId:42, clientName:'Synthetic Client', serviceName:'Synthetic Treatment',
+    staffName:'Practitioner Example', effectiveStatus:'pending', requestedStartsAt:'2026-09-11T08:30:00.000Z',
+  }];
+  const current = renderDashboardPage(dashboard, { bookingRequestReference:'42' });
+  assert.match(current, /<article class="booking-request" id="booking-request-42"/);
+  assert.match(attentionPanel(current), /Synthetic Client[\s\S]*Synthetic Treatment/);
+  assert.doesNotMatch(current, /isn’t available in your review queue/);
+
+  dashboard.bookingRequests = [];
+  const handled = renderDashboardPage(dashboard, { bookingRequestReference:'42' });
+  assert.match(handled, /id="booking-request-42"[^>]*>[\s\S]*isn’t available in your review queue/);
+  assert.doesNotMatch(handled, /Synthetic Client|Synthetic Treatment/);
+  assert.doesNotMatch(renderDashboardPage(dashboard, { bookingRequestReference:'https://example.com' }), /isn’t available in your review queue/);
+});

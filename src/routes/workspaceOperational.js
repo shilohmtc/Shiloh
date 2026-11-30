@@ -226,6 +226,7 @@ function createWorkspaceOperationalRouter({
       });
       await attachBookingNotePresence(model,req.staffBrowserSession?.adminId);
       const dashboardHtml = renderDashboard(model, {
+        bookingRequestReference: req.query.bookingRequest,
         staffAccessScriptPath: `${staffAccessPath}/client.js`,
         navigation: { calendarHref: dashboardCalendarHref(model) },
       });

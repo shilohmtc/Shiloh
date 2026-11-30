@@ -62,7 +62,7 @@ test('Workspace notification UI requests permission on tap and display does not 
   assert.match(client,/button\.addEventListener\('click'.*Notification\.requestPermission\(\)/s);
   assert.match(worker,/push\/pending/);
   assert.match(worker,/controller.abort\(\)/);
-  assert.match(worker,/event.waitUntil\(workspaceAlertBody\(\).then/);
+  assert.match(worker,/event.waitUntil\(workspaceAlertContext\(\).then/);
   assert.doesNotMatch(worker,/client.*(?:name|phone|email)/i);
 });
 
@@ -133,6 +133,9 @@ test('alert context describes categories only, preserves batches and falls back 
   const fallback = 'Open Workspace to review updates.';
   const cases = [
     [{count:1,categories:['booking_request']}, 'Booking request update. Open Workspace to review.'],
+    [{count:1,categories:['booking_request'],bookingRequestId:42}, 'Booking request needs review.', 42],
+    [{count:2,categories:['booking_request'],bookingRequestId:42}, 'Booking request update. Open Workspace to review.'],
+    [{count:1,categories:['booking_request'],bookingRequestId:'42'}, 'Booking request update. Open Workspace to review.'],
     [{count:2,categories:['planning','handoff']}, 'Appointment planning update. Reception update. Open Workspace to review.'],
     [{count:5,categories:['booking_request','planning','handoff']}, 'Booking request update. Appointment planning update. Reception update. Open Workspace to review.'],
     [{count:1,categories:['booking_request','booking_request']}, 'Booking request update. Open Workspace to review.'],
@@ -142,12 +145,12 @@ test('alert context describes categories only, preserves batches and falls back 
     [{count:1}, fallback],
     ['stalled', fallback],
   ];
-  for (const [result, expected] of cases) await t.test(JSON.stringify(result), async () => {
-    const handlers={}, shown=[], waits=[]; let timer, signal;
+  for (const [result, expected, expectedId] of cases) await t.test(JSON.stringify(result), async () => {
+    const handlers={}, shown=[], waits=[], opened=[]; let timer, signal;
     const self={addEventListener:(name,handler)=>{handlers[name]=handler;},registration:{
       pushManager:{getSubscription:async()=>({endpoint:'https://push.example.com/device'})},
       showNotification:async(...args)=>shown.push(args),
-    }};
+    },clients:{openWindow:async path=>opened.push(path)}};
     vm.runInNewContext(workspacePwaServiceWorkerScript(), {self,AbortController,
       setTimeout:(callback,delay)=>{assert.equal(delay,1500);timer=callback;return 1;},clearTimeout:()=>{},
       fetch:async(url,options)=>{
@@ -163,19 +166,28 @@ test('alert context describes categories only, preserves batches and falls back 
     await Promise.all(waits);
     assert.equal(shown.length,1);assert.equal(shown[0][1].body,expected);
     assert.equal(shown[0][1].data.url,'/calendar/workspace');
+    assert.equal(shown[0][1].data.bookingRequestId,expectedId);
+    handlers.notificationclick({notification:{data:shown[0][1].data,close(){}},waitUntil:value=>waits.push(value)});
+    handlers.notificationclick({notification:{data:{url:'https://evil.example',bookingRequestId:'//evil.example'},close(){}},waitUntil:value=>waits.push(value)});
+    await Promise.all(waits);
+    assert.deepEqual(opened,[expectedId?'/calendar/workspace?bookingRequest=42#booking-request-42':'/calendar/workspace','/calendar/workspace']);
     assert.doesNotMatch(JSON.stringify(shown),/Never display|evil.example/);
     if(result==='stalled')assert.equal(signal.aborted,true);
   });
 });
 
-test('pending context reads only the current account subscription and returns no event IDs or private record fields',async t=>{
+test('pending booking context uses the current queue and never returns client fields',async t=>{
   const {PGlite}=require('@electric-sql/pglite');const pg=new PGlite();t.after(()=>pg.close());
   await pg.exec(`CREATE TABLE workspace_push_subscriptions(id INT,admin_id INT,endpoint TEXT,enabled BOOLEAN,last_notification_id INT);
     CREATE TABLE workspace_push_notifications(id INT,admin_id INT,event_key TEXT,created_at TIMESTAMPTZ DEFAULT NOW());
     INSERT INTO workspace_push_subscriptions VALUES(1,1,'https://push.example.com/current',TRUE,0),(2,2,'https://push.example.com/other',TRUE,0);
     INSERT INTO workspace_push_notifications(id,admin_id,event_key) VALUES(1,1,'booking_request:91'),(2,1,'planning:92'),(3,2,'handoff:93'),(4,1,'unknown:94');`);
   const {db}=fixture();const principal=db.query;db.query=async(sql,params)=>sql.includes('calendarAuthorization:principal')?principal(sql,params):pg.query(sql,params);
-  const service=createWorkspacePushService({db,env:{}});
+  let visibleRequests = [{ appointmentId:70, effectiveStatus:'pending', clientName:'Private example', members:[{ appointmentId:11 }] }];
+  const service=createWorkspacePushService({db,env:{},listBookingRequests:async ({ principal })=>{
+    assert.equal(principal.id,1);
+    return visibleRequests;
+  }});
   assert.deepEqual(await service.pending({adminId:1,endpoint:'https://push.example.com/other'}),{count:0});
   assert.deepEqual(await service.pending({adminId:3,endpoint:'https://push.example.com/current'}),{count:0});
   assert.deepEqual(await service.pending({adminId:1,endpoint:'https://push.example.com/current'}),{count:3,categories:['booking_request','planning']});
@@ -185,6 +197,12 @@ test('pending context reads only the current account subscription and returns no
   assert.deepEqual(await service.pending({adminId:1,endpoint:'https://push.example.com/current'}),{count:1,categories:[]});
   await pg.exec(`INSERT INTO workspace_push_notifications(id,admin_id,event_key) SELECT id,1,'booking_request:'||id FROM generate_series(6,11) AS id;`);
   assert.deepEqual(await service.pending({adminId:1,endpoint:'https://push.example.com/current'}),{count:5,categories:[]});
+  assert.deepEqual(await service.pending({adminId:1,endpoint:'https://push.example.com/current'}),{count:1,categories:['booking_request'],bookingRequestId:70});
+  await pg.exec(`INSERT INTO workspace_push_notifications(id,admin_id,event_key) VALUES(12,1,'booking_request:11');`);
+  visibleRequests = [{ appointmentId:70, effectiveStatus:'awaiting_client_confirmation', members:[{ appointmentId:11 }] }];
   assert.deepEqual(await service.pending({adminId:1,endpoint:'https://push.example.com/current'}),{count:1,categories:['booking_request']});
-  assert.deepEqual((await pg.query('SELECT last_notification_id FROM workspace_push_subscriptions ORDER BY id')).rows,[{last_notification_id:11},{last_notification_id:0}]);
+  await pg.exec(`INSERT INTO workspace_push_notifications(id,admin_id,event_key) VALUES(13,1,'booking_request:14');`);
+  visibleRequests = [];
+  assert.deepEqual(await service.pending({adminId:1,endpoint:'https://push.example.com/current'}),{count:1,categories:['booking_request']});
+  assert.deepEqual((await pg.query('SELECT last_notification_id FROM workspace_push_subscriptions ORDER BY id')).rows,[{last_notification_id:13},{last_notification_id:0}]);
 });
