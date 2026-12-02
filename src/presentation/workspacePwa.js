@@ -134,7 +134,11 @@ function workspaceAlertBookingRequestId(result) {
 }
 
 function workspaceAlertDescription(result, bookingRequestId = workspaceAlertBookingRequestId(result)) {
-if(bookingRequestId)return 'Booking request needs review.';
+if(bookingRequestId){
+  const preview=result.bookingRequestPreview;
+  if(typeof preview==='string'&&preview.trim()&&Array.from(preview).length<=205&&!/[\p{Cc}\p{Cf}]/u.test(preview))return preview;
+  return 'Booking request needs review.';
+}
 const fallback='Open Workspace to review updates.';
 if(!Number.isInteger(result?.count)||result?.count<1||!Array.isArray(result.categories))return fallback;
 const labels={booking_request:'Booking request update',planning:'Appointment planning update',handoff:'Reception update'};
@@ -148,7 +152,7 @@ function workspacePwaServiceWorkerScript() {
   const offline = JSON.stringify(workspacePwaOfflineDocument());
   const script = `'use strict';\nconst APP_RELEASE=${JSON.stringify(APP_RELEASE)};\nconst CACHE_NAME=${JSON.stringify(STATIC_CACHE_NAME)};\nconst CACHE_PREFIX=${JSON.stringify(STATIC_CACHE_PREFIX)};\nconst STATIC_URLS=${iconUrls};\nconst OFFLINE_HTML=${offline};\nself.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll(STATIC_URLS)));});\nself.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith(CACHE_PREFIX)&&key!==CACHE_NAME).map(key=>caches.delete(key)))).then(()=>self.clients.claim()));});\nself.addEventListener('message',event=>{if(event.data&&event.data.type==='SHILOH_ACTIVATE_UPDATE')self.skipWaiting();});\nself.addEventListener('fetch',event=>{const request=event.request;if(request.method!=='GET')return;const url=new URL(request.url);if(url.origin!==self.location.origin)return;if(STATIC_URLS.includes(url.pathname+url.search)){event.respondWith(caches.open(CACHE_NAME).then(async cache=>(await cache.match(request))||fetch(request)));return;}if(request.mode==='navigate'&&url.pathname.startsWith('/calendar/')){event.respondWith(fetch(request).catch(()=>new Response(OFFLINE_HTML,{status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}})));}});\n`;
   // A push wake must display even when a staff session has expired or the network is unavailable.
-  // Category-only context never includes client records. A bounded fallback keeps every wake visible.
+  // The authenticated preview is limited to the approved booking summary. Every wake has a bounded fallback.
   // Opening Workspace still requires canonical staff authority.
   return script + workspaceBadgeWorkerScript() + `${workspaceAlertBookingRequestId.toString()}
 ${workspaceAlertDescription.toString()}
