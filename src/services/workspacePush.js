@@ -7,6 +7,22 @@ const { resolveCalendarAuthority } = require('./calendarAuthorization');
 const { isDerivedGlobalCoordinator, listUnresolvedBookingRequests } = require('./workspaceBookingRequestRouting');
 const { validEndpoint, parseVapid, vapidAuthorization, safePushRequest, boundedPushTimeoutMs } = require('./myShilohPush');
 
+function previewField(value, limit, placeholder) {
+  if (typeof value !== 'string') return '';
+  const clean = value.replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/gu, ' ').trim();
+  if (!clean || clean.toLowerCase() === placeholder) return '';
+  const letters = Array.from(clean);
+  return letters.length > limit ? letters.slice(0, limit - 1).join('').trimEnd() + '…' : clean;
+}
+
+function bookingRequestPreview(request) {
+  // Group queue cards use aggregate labels. Use the authenticated card for the breakdown.
+  if (request.groupId || request.members?.length) return '';
+  const client = previewField(request.clientName, 80, 'client');
+  const treatment = previewField(request.serviceName, 112, 'shiloh appointment');
+  return client && treatment ? client + ' requested ' + treatment + '.' : '';
+}
+
 function createWorkspacePushService({ db=pool, env=process.env, send=safePushRequest, resolveHost=(...args)=>dns.lookup(...args), listBookingRequests=listUnresolvedBookingRequests }={}) {
   async function coordinator(adminId) {
     const id=Number(adminId);
@@ -63,11 +79,15 @@ function createWorkspacePushService({ db=pool, env=process.env, send=safePushReq
     if (!Number.isSafeInteger(appointmentId)) return context;
     try {
       // Use the same scoped queue as Workspace, including its grouped request card.
-      // The worker gets only a navigation reference and never receives request details.
+      // Add only the approved display text for a single identifiable booking.
       const requests = await listBookingRequests({ db, principal });
       const request = requests.find(item => item.appointmentId === appointmentId
         || item.members?.some(member => member.appointmentId === appointmentId));
-      if (request?.effectiveStatus === 'pending') context.bookingRequestId = request.appointmentId;
+      if (request?.effectiveStatus === 'pending') {
+        context.bookingRequestId = request.appointmentId;
+        const preview = bookingRequestPreview(request);
+        if (preview) context.bookingRequestPreview = preview;
+      }
     } catch (error) {
       logger.warn({ err:error }, 'Workspace booking alert context unavailable');
     }

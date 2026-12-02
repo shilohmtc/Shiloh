@@ -128,12 +128,15 @@ test('read-only device status keeps session/origin protections and ignores a sup
   assert.deepEqual(calls,[{adminId:1,endpoint:'https://push.example.com/current'}]);
 });
 
-test('alert context describes categories only, preserves batches and falls back for malformed data or a stalled fetch', async t => {
+test('alert context shows the approved booking preview and preserves conservative fallbacks', async t => {
   const vm = require('node:vm');
   const fallback = 'Open Workspace to review updates.';
   const cases = [
     [{count:1,categories:['booking_request']}, 'Booking request update. Open Workspace to review.'],
     [{count:1,categories:['booking_request'],bookingRequestId:42}, 'Booking request needs review.', 42],
+    [{count:1,categories:['booking_request'],bookingRequestId:42,bookingRequestPreview:'Mia Daniels requested Full Body Swedish Massage.'}, 'Mia Daniels requested Full Body Swedish Massage.', 42],
+    [{count:1,categories:['booking_request'],bookingRequestId:42,bookingRequestPreview:'a'.repeat(206)}, 'Booking request needs review.', 42],
+    [{count:1,categories:['booking_request'],bookingRequestPreview:'Mia Daniels requested Full Body Swedish Massage.'}, 'Booking request update. Open Workspace to review.'],
     [{count:2,categories:['booking_request'],bookingRequestId:42}, 'Booking request update. Open Workspace to review.'],
     [{count:1,categories:['booking_request'],bookingRequestId:'42'}, 'Booking request update. Open Workspace to review.'],
     [{count:2,categories:['planning','handoff']}, 'Appointment planning update. Reception update. Open Workspace to review.'],
@@ -167,6 +170,7 @@ test('alert context describes categories only, preserves batches and falls back 
     assert.equal(shown.length,1);assert.equal(shown[0][1].body,expected);
     assert.equal(shown[0][1].data.url,'/calendar/workspace');
     assert.equal(shown[0][1].data.bookingRequestId,expectedId);
+    assert.equal(shown[0][1].data.bookingRequestPreview,undefined);
     handlers.notificationclick({notification:{data:shown[0][1].data,close(){}},waitUntil:value=>waits.push(value)});
     handlers.notificationclick({notification:{data:{url:'https://evil.example',bookingRequestId:'//evil.example'},close(){}},waitUntil:value=>waits.push(value)});
     await Promise.all(waits);
@@ -176,7 +180,7 @@ test('alert context describes categories only, preserves batches and falls back 
   });
 });
 
-test('pending booking context uses the current queue and never returns client fields',async t=>{
+test('pending booking context exposes only the approved single-request preview to the eligible subscription',async t=>{
   const {PGlite}=require('@electric-sql/pglite');const pg=new PGlite();t.after(()=>pg.close());
   await pg.exec(`CREATE TABLE workspace_push_subscriptions(id INT,admin_id INT,endpoint TEXT,enabled BOOLEAN,last_notification_id INT);
     CREATE TABLE workspace_push_notifications(id INT,admin_id INT,event_key TEXT,created_at TIMESTAMPTZ DEFAULT NOW());
@@ -204,5 +208,14 @@ test('pending booking context uses the current queue and never returns client fi
   await pg.exec(`INSERT INTO workspace_push_notifications(id,admin_id,event_key) VALUES(13,1,'booking_request:14');`);
   visibleRequests = [];
   assert.deepEqual(await service.pending({adminId:1,endpoint:'https://push.example.com/current'}),{count:1,categories:['booking_request']});
-  assert.deepEqual((await pg.query('SELECT last_notification_id FROM workspace_push_subscriptions ORDER BY id')).rows,[{last_notification_id:13},{last_notification_id:0}]);
+  await pg.exec(`INSERT INTO workspace_push_notifications(id,admin_id,event_key) VALUES(14,1,'booking_request:14');`);
+  visibleRequests = [{ appointmentId:14, effectiveStatus:'pending', clientName:' Mia   Daniels ', serviceName:'Full Body Swedish Massage', phone:'Private example', staffName:'Another private field' }];
+  assert.deepEqual(await service.pending({adminId:1,endpoint:'https://push.example.com/current'}),{
+    count:1,categories:['booking_request'],bookingRequestId:14,
+    bookingRequestPreview:'Mia Daniels requested Full Body Swedish Massage.',
+  });
+  await pg.exec(`INSERT INTO workspace_push_notifications(id,admin_id,event_key) VALUES(15,1,'booking_request:14');`);
+  visibleRequests[0].clientName='Client';
+  assert.deepEqual(await service.pending({adminId:1,endpoint:'https://push.example.com/current'}),{count:1,categories:['booking_request'],bookingRequestId:14});
+  assert.deepEqual((await pg.query('SELECT last_notification_id FROM workspace_push_subscriptions ORDER BY id')).rows,[{last_notification_id:15},{last_notification_id:0}]);
 });
