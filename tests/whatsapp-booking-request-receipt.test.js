@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { PGlite } = require('@electric-sql/pglite');
-const { pendingRequestReceipt } = require('../src/services/whatsAppBookingRequestReceipt');
+const { pendingRequestReceipt, linkWhatsAppBookingAcceptance } = require('../src/services/whatsAppBookingRequestReceipt');
 
 test('WhatsApp request recovery reads the exact Workspace hold made by the production trigger', async (t) => {
   const db = new PGlite();
@@ -26,7 +26,9 @@ test('WhatsApp request recovery reads the exact Workspace hold made by the produ
     CREATE TABLE client_contacts(id bigint PRIMARY KEY,client_id bigint,normalized_value text,contact_type text,is_primary boolean);
     CREATE TABLE appointments(id bigint PRIMARY KEY,crm_v2_client_id bigint,client_id bigint,location_id bigint,
       source text,status text,starts_at timestamptz,ends_at timestamptz,updated_at timestamptz);
-    CREATE TABLE booking_policy_acceptances(id bigint PRIMARY KEY,crm_v2_client_id bigint,appointment_id bigint,channel text,phone text);
+    CREATE TABLE booking_policy_acceptances(id bigint PRIMARY KEY,crm_v2_client_id bigint,appointment_id bigint,channel text,phone text,
+      policy_version text,accepted_at timestamptz);
+    CREATE TABLE booking_intents(phone text PRIMARY KEY,status text,policy_version text,policy_accepted_at timestamptz,policy_channel text);
     CREATE TABLE appointment_staff(id bigint PRIMARY KEY,appointment_id bigint,position int,staff_id bigint);
     CREATE TABLE appointment_services(id bigint PRIMARY KEY,appointment_id bigint,position int,service_id bigint);
     CREATE TABLE appointment_booking_approvals(appointment_id bigint PRIMARY KEY,approver_staff_id bigint,status text,approval_mode text,
@@ -38,12 +40,27 @@ test('WhatsApp request recovery reads the exact Workspace hold made by the produ
   await db.exec(`
     INSERT INTO crm_v2_clients VALUES(1,'active','registered','27820000001');
     INSERT INTO appointments VALUES(12,1,NULL,3,'shiloh_client_whatsapp','scheduled',NOW()+INTERVAL '1 day',NOW()+INTERVAL '25 hours',NOW());
-    INSERT INTO booking_policy_acceptances VALUES(31,1,12,'whatsapp','27820000001');
+    INSERT INTO booking_policy_acceptances VALUES
+      (31,1,NULL,'whatsapp','27820000001','fixture','2026-12-06T14:41:01.123456Z'),
+      (32,1,NULL,'whatsapp','27820000001','fixture','2026-12-06T14:41:01.123456Z');
+    INSERT INTO booking_intents VALUES
+      ('27820000001','policy_accepted','fixture','2026-12-06T14:41:01.123456Z','whatsapp');
     INSERT INTO appointment_services VALUES(1,12,1,5);
     INSERT INTO appointment_staff VALUES(1,12,1,7);
   `);
   const request = { acceptanceId: 31, verifiedClientId: 1, senderMobile: '27820000001' };
   const read = (overrides) => pendingRequestReceipt(db, { ...request, ...overrides });
+  await t.test('link keeps PostgreSQL microseconds, matches the active intent and touches only the locked acceptance', async () => {
+    assert.equal(await read(), null);
+    const link = (overrides) => linkWhatsAppBookingAcceptance(db, { ...request, appointmentId:12, ...overrides });
+    assert.equal(await link({verifiedClientId:2}), false);
+    await db.query("UPDATE booking_intents SET policy_accepted_at=policy_accepted_at+INTERVAL '1 microsecond'");
+    assert.equal(await link(), false);
+    await db.query("UPDATE booking_intents SET policy_accepted_at=policy_accepted_at-INTERVAL '1 microsecond'");
+    assert.equal(await link(), true);
+    assert.equal(await link(), false);
+    assert.equal((await db.query('SELECT appointment_id FROM booking_policy_acceptances WHERE id=32')).rows[0].appointment_id,null);
+  });
   await t.test(
     'lost response and redelivery recover one pending request with no confirmation or deposit link',
     async () => {

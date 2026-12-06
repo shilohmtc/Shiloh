@@ -52,4 +52,23 @@ async function pendingRequestReceipt(db, { acceptanceId, verifiedClientId, sende
   };
 }
 
-module.exports = { pendingRequestReceipt, PENDING_REPLY };
+// The commit already locked this exact, server-verified acceptance. Keep the
+// association in SQL so timestamps with PostgreSQL precision never round-trip.
+async function linkWhatsAppBookingAcceptance(db, { appointmentId, acceptanceId, verifiedClientId, senderMobile }) {
+  const { rows } = await db.query(
+    `
+    UPDATE booking_policy_acceptances p
+       SET appointment_id=$1
+      FROM booking_intents i
+     WHERE p.id=$2 AND p.crm_v2_client_id=$3 AND p.phone=$4
+       AND p.channel='whatsapp' AND p.appointment_id IS NULL
+       AND i.phone=p.phone AND i.status='policy_accepted'
+       AND i.policy_accepted_at=p.accepted_at AND i.policy_version=p.policy_version
+       AND i.policy_channel=p.channel
+    RETURNING p.id`,
+    [appointmentId, acceptanceId, verifiedClientId, senderMobile],
+  );
+  return rows.length === 1;
+}
+
+module.exports = { pendingRequestReceipt, linkWhatsAppBookingAcceptance, PENDING_REPLY };

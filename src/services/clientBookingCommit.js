@@ -1,6 +1,6 @@
 const { quoteWhatsAppBooking } = require('./whatsAppBookingQuote');
 const { loadPolicy: loadDepositPolicy } = require('./bookingDepositPolicy');
-const { pendingRequestReceipt } = require('./whatsAppBookingRequestReceipt');
+const { pendingRequestReceipt, linkWhatsAppBookingAcceptance } = require('./whatsAppBookingRequestReceipt');
 const { createMorningWelcomeOfferService, pricingHash } = require('./morningWelcomeOffer');
 const { pool } = require('../db/pool');
 const { getIntent, verifyService } = require('./bookingIntent');
@@ -358,7 +358,16 @@ async function commitAcceptedClientBooking(phone, { crmV2ClientId = null, enable
 
     // Link only the acceptance for this exact booking intent. Historical phone-only
     // acceptances cannot prove which appointment they belong to.
-    if (lockedIntent.policy_accepted_at && lockedIntent.policy_version && lockedIntent.policy_channel) {
+    if (whatsappAcceptanceId !== null) {
+      const linked = await linkWhatsAppBookingAcceptance(db, {
+        appointmentId: appointment.id, acceptanceId: whatsappAcceptanceId,
+        verifiedClientId: crmV2ClientId, senderMobile: normalizedPhone,
+      });
+      if (!linked) {
+        await db.query('ROLLBACK');
+        return { handled: true, status: 'whatsapp_review_unavailable' };
+      }
+    } else if (lockedIntent.policy_accepted_at && lockedIntent.policy_version && lockedIntent.policy_channel) {
       await db.query(`
         UPDATE booking_policy_acceptances
            SET appointment_id=$1, crm_v2_client_id=$2

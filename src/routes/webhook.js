@@ -14,6 +14,7 @@ function createWebhookRouter({
   booking = null,
   receiveBooking = createWhatsAppBookingIntake(),
   deliverAcknowledgement,
+  deliverUnconfirmedBooking,
   deliverBookingLink,
   deliverGreeting,
   bookingChat,
@@ -139,6 +140,13 @@ function createWebhookRouter({
         configuration,
       );
       for (const reply of replies) {
+        if (reply.status === 'request_unconfirmed') {
+          await deliverUnconfirmedBooking?.({
+            recipient: reply.senderMobile,
+            deduplicationKey: 'booking-unconfirmed:' + reply.acceptanceId,
+          });
+          continue;
+        }
         // The delivery service must persist this key across process and provider retries.
         await deliverAcknowledgement({
           recipient: reply.senderMobile,

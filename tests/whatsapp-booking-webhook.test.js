@@ -277,3 +277,46 @@ test('Hi and Hello offer booking or Reception without creating an appointment', 
   assert.match(book.text, /sign in or create your profile.*\/my-shiloh\/book$/is);
   assert.match(staff.text, /leave your message here so Reception can help/i);
 });
+
+test('a verified final request with no durable receipt shows one neutral reply within the pilot allowance', async (t) => {
+  const { PGlite } = require('@electric-sql/pglite');
+  const { readFileSync } = require('node:fs');
+  const { join } = require('node:path');
+  const { createWhatsAppBookingSender } = require('../src/services/whatsAppBookingSender');
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(readFileSync(join(__dirname, '../migrations/203_whatsapp_booking_deliveries.sql'), 'utf8'));
+  const messages = [];
+  let attemptReservations = 0;
+  const sender = createWhatsAppBookingSender({
+    enabled: true, db, clock: () => booking.now, fingerprintKey: Buffer.alloc(32, 4),
+    provider: { phoneNumberId:'12345', apiVersion:'v26.0', accessToken:'fixture' },
+    authorizeDelivery: async ({ recipient }) => {
+      assert.equal(recipient, senderMobile);
+      attemptReservations++;
+      return { allowed:true, serviceWindowEndsAt:new Date(booking.now + 60_000).toISOString() };
+    },
+    fetchImpl: async (_url, request) => {
+      messages.push(JSON.parse(request.body));
+      return Response.json({messages:[{id:'wamid.fixture'}]});
+    },
+  });
+  const post = await setup(t, {
+    booking,
+    receiveBooking: createWhatsAppBookingIntake({
+      db, readReceipt: async () => null,
+      commitBooking: async () => ({ status:'whatsapp_review_unavailable' }),
+    }),
+    deliverAcknowledgement: async () => assert.fail('A failed booking cannot be acknowledged as pending'),
+    deliverUnconfirmedBooking: sender.deliverUnconfirmedBooking,
+  });
+  const request = payload(callback([tap]));
+  assert.equal(await post(request, 'sha256=' + 'f'.repeat(64)), 200);
+  assert.deepEqual(messages, []);
+  assert.equal(await post(request), 200);
+  assert.equal(await post(request), 200);
+  assert.equal(attemptReservations, 1);
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].text.body, 'We couldn’t verify that Reception received your request. Please check with Reception before trying again.');
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM whatsapp_booking_deliveries WHERE state='accepted'")).rows[0].n, 1);
+});
