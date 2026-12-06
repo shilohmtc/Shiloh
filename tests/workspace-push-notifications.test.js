@@ -132,13 +132,13 @@ test('alert context shows the approved booking preview and preserves conservativ
   const vm = require('node:vm');
   const fallback = 'Open Workspace to review updates.';
   const cases = [
-    [{count:1,categories:['booking_request']}, 'Booking request update. Open Workspace to review.'],
-    [{count:1,categories:['booking_request'],bookingRequestId:42}, 'Booking request needs review.', 42],
+    [{count:1,categories:['booking_request']}, 'Open Workspace to review.'],
+    [{count:1,categories:['booking_request'],bookingRequestId:42}, 'Open Workspace to review.', 42],
     [{count:1,categories:['booking_request'],bookingRequestId:42,bookingRequestPreview:'Mia Daniels requested Full Body Swedish Massage.'}, 'Mia Daniels requested Full Body Swedish Massage.', 42],
-    [{count:1,categories:['booking_request'],bookingRequestId:42,bookingRequestPreview:'a'.repeat(206)}, 'Booking request needs review.', 42],
-    [{count:1,categories:['booking_request'],bookingRequestPreview:'Mia Daniels requested Full Body Swedish Massage.'}, 'Booking request update. Open Workspace to review.'],
+    [{count:1,categories:['booking_request'],bookingRequestId:42,bookingRequestPreview:'a'.repeat(206)}, 'Open Workspace to review.', 42],
+    [{count:1,categories:['booking_request'],bookingRequestPreview:'Mia Daniels requested Full Body Swedish Massage.'}, 'Open Workspace to review.'],
     [{count:2,categories:['booking_request'],bookingRequestId:42}, 'Booking request update. Open Workspace to review.'],
-    [{count:1,categories:['booking_request'],bookingRequestId:'42'}, 'Booking request update. Open Workspace to review.'],
+    [{count:1,categories:['booking_request'],bookingRequestId:'42'}, 'Open Workspace to review.'],
     [{count:2,categories:['planning','handoff']}, 'Appointment planning update. Reception update. Open Workspace to review.'],
     [{count:5,categories:['booking_request','planning','handoff']}, 'Booking request update. Appointment planning update. Reception update. Open Workspace to review.'],
     [{count:1,categories:['booking_request','booking_request']}, 'Booking request update. Open Workspace to review.'],
@@ -146,6 +146,7 @@ test('alert context shows the approved booking preview and preserves conservativ
     [{count:1,categories:['private client name']}, fallback],
     [{count:1,categories:['__proto__']}, fallback],
     [{count:1}, fallback],
+    ['unauthorized', fallback],
     ['stalled', fallback],
   ];
   for (const [result, expected, expectedId] of cases) await t.test(JSON.stringify(result), async () => {
@@ -161,20 +162,24 @@ test('alert context shows the approved booking preview and preserves conservativ
         assert.equal(options.credentials,'same-origin');assert.equal(options.cache,'no-store');
         assert.deepEqual(JSON.parse(options.body),{endpoint:'https://push.example.com/device'});
         signal=options.signal;
+        if(result==='unauthorized')return {ok:false,status:401};
         return result==='stalled'?new Promise(()=>{}):{ok:true,json:async()=>({...result,clientName:'Never display this',url:'https://evil.example'})};
       },
     });
     handlers.push({waitUntil:value=>waits.push(value)});
     if(result==='stalled'){await Promise.resolve();timer();}
     await Promise.all(waits);
+    const bookingFallback = expected === 'Open Workspace to review.';
     assert.equal(shown.length,1);assert.equal(shown[0][1].body,expected);
+    assert.equal(shown[0][0],bookingFallback?'New booking request':'Shiloh Workspace');
+    assert.equal(shown[0][1].tag,'shiloh-workspace-attention');
     assert.equal(shown[0][1].data.url,'/calendar/workspace');
     assert.equal(shown[0][1].data.bookingRequestId,expectedId);
     assert.equal(shown[0][1].data.bookingRequestPreview,undefined);
     handlers.notificationclick({notification:{data:shown[0][1].data,close(){}},waitUntil:value=>waits.push(value)});
     handlers.notificationclick({notification:{data:{url:'https://evil.example',bookingRequestId:'//evil.example'},close(){}},waitUntil:value=>waits.push(value)});
     await Promise.all(waits);
-    assert.deepEqual(opened,[expectedId?'/calendar/workspace?bookingRequest=42#booking-request-42':'/calendar/workspace','/calendar/workspace']);
+    assert.deepEqual(opened,[expectedId?'/calendar/workspace?bookingRequest=42#booking-request-42':bookingFallback?'/calendar/workspace#dashboard-attention':'/calendar/workspace','/calendar/workspace']);
     assert.doesNotMatch(JSON.stringify(shown),/Never display|evil.example/);
     if(result==='stalled')assert.equal(signal.aborted,true);
   });
@@ -194,7 +199,7 @@ test('pending booking context exposes only the approved single-request preview t
   }});
   assert.deepEqual(await service.pending({adminId:1,endpoint:'https://push.example.com/other'}),{count:0});
   assert.deepEqual(await service.pending({adminId:3,endpoint:'https://push.example.com/current'}),{count:0});
-  assert.deepEqual(await service.pending({adminId:1,endpoint:'https://push.example.com/current'}),{count:3,categories:['booking_request','planning']});
+  assert.deepEqual(await service.pending({adminId:1,endpoint:'https://push.example.com/current'}),{count:3,categories:[]});
   assert.deepEqual(await service.pending({adminId:1,endpoint:'https://push.example.com/current'}),{count:0,categories:[]});
   assert.deepEqual((await pg.query('SELECT last_notification_id FROM workspace_push_subscriptions ORDER BY id')).rows,[{last_notification_id:4},{last_notification_id:0}]);
   await pg.exec(`INSERT INTO workspace_push_notifications(id,admin_id,event_key,created_at) VALUES(5,1,'handoff:95',NOW()-INTERVAL '16 minutes');`);

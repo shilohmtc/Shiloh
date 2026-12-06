@@ -48,7 +48,7 @@ function phoneDashboardStyles() {
   .dashboard-grid .team-group,.dashboard-grid .appointment,.dashboard-grid .booking-request{padding:8px}
   .dashboard-grid .appointment-actions>.button:only-child{min-height:44px}
   .dashboard-grid .operation-status:empty{min-height:0;margin:0}
-  [data-dashboard-today],[data-dashboard-attention-panel]{scroll-margin-top:64px}
+  [data-dashboard-today],[data-dashboard-attention-panel],[data-booking-request]:target,[data-booking-alert-unavailable]:target{scroll-margin-top:calc(64px + env(safe-area-inset-top))}
 }`;
 }
 
@@ -177,7 +177,7 @@ function depositQueueClientScript() {
   })();`;
 }
 
-function bookingRequestItem(item, model) {
+function bookingRequestItem(item, model, showAnchor = true) {
   const manageHref=appointmentDetailHref({appointmentId:item.appointmentId,startsAt:item.requestedStartsAt});
 
   const awaiting = item.effectiveStatus === 'awaiting_client_confirmation';
@@ -197,7 +197,7 @@ function bookingRequestItem(item, model) {
     : '';
   const groupAttendanceNote = item.attendanceGroupReview ? '<p class="request-note">Attendance needs a separate review for each person. This shortcut cannot resolve grouped bookings.</p>' : '';
   const proposal = awaiting ? `<p class="request-note">Proposed ${escapeHtml(dateTimeLabel(item.proposedStartsAt))} with ${escapeHtml(item.proposedStaffName || item.staffName)}. The client must accept before confirmation.</p>` : '<p class="request-note">Accept the requested appointment or propose an alternative. This request is not confirmed yet.</p>';
-  return `<article class="booking-request" id="booking-request-${escapeHtml(item.appointmentId)}" data-booking-request="${escapeHtml(item.appointmentId)}"${family ? ` data-booking-timing="${new Set(item.members.map(member=>String(member.requestedStartsAt))).size===1?'together':'in_turn'}" data-booking-count="${item.members.length}"` : ''}${attendanceAction ? ` data-approval-revision="${escapeHtml(item.approvalRevision || '')}" data-appointment-revision="${escapeHtml(item.appointmentRevision || '')}"` : ''} data-requested-revision="${escapeHtml(item.requestedRevision || '')}"><div class="appointment-main"><span class="appointment-time">${escapeHtml(dateTimeLabel(item.requestedStartsAt))}</span><div class="appointment-copy"><strong>${escapeHtml(item.clientName)}</strong><span>${escapeHtml(item.serviceName)} · ${escapeHtml(item.staffName)}</span></div><span class="status-pill pending">${escapeHtml(status)}</span></div>${members}${proposal}${groupAttendanceNote}${item.occasionNote ? `<p class="request-note"><strong>Occasion:</strong> ${escapeHtml(item.occasionNote)}</p>` : ''}<div class="request-actions"><button data-workspace-action="primary" class="action-button complete" type="button" data-booking-action="accept"${awaiting ? ' disabled' : ''}>${item.groupId ? (family ? 'Confirm everyone’s appointments' : 'Confirm booking for both') : 'Accept requested appointment'}</button>${attendanceAction}</div><div class="proposal-fields"><label class="proposal-field"><span>Alternative date</span><input type="date" data-proposal-date></label><label class="proposal-field"><span>${family ? "First person’s alternative time" : "Alternative time"}</span><input type="time" step="900" data-proposal-time></label>${staffPicker}<button data-workspace-action="secondary" class="action-button" type="button" data-booking-action="propose"${noPractitioner ? ' disabled' : ''}>Propose alternative</button><p class="operation-status request-operation-status" data-booking-request-status aria-live="polite"></p></div>${manageHref ? `<p class="request-note"><a data-workspace-action="primary" class="button" href="${escapeHtml(manageHref)}">Manage booking</a> <span>Open Calendar to change the agreed details or cancel this booking.</span></p>` : ''}</article>`;
+  return `<article class="booking-request"${showAnchor ? ` id="booking-request-${escapeHtml(item.appointmentId)}"` : ''} data-booking-request="${escapeHtml(item.appointmentId)}"${family ? ` data-booking-timing="${new Set(item.members.map(member=>String(member.requestedStartsAt))).size===1?'together':'in_turn'}" data-booking-count="${item.members.length}"` : ''}${attendanceAction ? ` data-approval-revision="${escapeHtml(item.approvalRevision || '')}" data-appointment-revision="${escapeHtml(item.appointmentRevision || '')}"` : ''} data-requested-revision="${escapeHtml(item.requestedRevision || '')}"><div class="appointment-main"><span class="appointment-time">${escapeHtml(dateTimeLabel(item.requestedStartsAt))}</span><div class="appointment-copy"><strong>${escapeHtml(item.clientName)}</strong><span>${escapeHtml(item.serviceName)} · ${escapeHtml(item.staffName)}</span></div><span class="status-pill pending">${escapeHtml(status)}</span></div>${members}${proposal}${groupAttendanceNote}${item.occasionNote ? `<p class="request-note"><strong>Occasion:</strong> ${escapeHtml(item.occasionNote)}</p>` : ''}<div class="request-actions"><button data-workspace-action="primary" class="action-button complete" type="button" data-booking-action="accept"${awaiting ? ' disabled' : ''}>${item.groupId ? (family ? 'Confirm everyone’s appointments' : 'Confirm booking for both') : 'Accept requested appointment'}</button>${attendanceAction}</div><div class="proposal-fields"><label class="proposal-field"><span>Alternative date</span><input type="date" data-proposal-date></label><label class="proposal-field"><span>${family ? "First person’s alternative time" : "Alternative time"}</span><input type="time" step="900" data-proposal-time></label>${staffPicker}<button data-workspace-action="secondary" class="action-button" type="button" data-booking-action="propose"${noPractitioner ? ' disabled' : ''}>Propose alternative</button><p class="operation-status request-operation-status" data-booking-request-status aria-live="polite"></p></div>${manageHref ? `<p class="request-note"><a data-workspace-action="primary" class="button" href="${escapeHtml(manageHref)}">Manage booking</a> <span>Open Calendar to change the agreed details or cancel this booking.</span></p>` : ''}</article>`;
 }
 
 function planningRequestItem(item) {
@@ -296,8 +296,10 @@ function renderDashboardPage(model, { staffAccessScriptPath = '/calendar/staff/c
   const bookingRequests = model.bookingRequests || [];
   const reference = typeof bookingRequestReference === 'string' && /^[1-9][0-9]{0,15}$/.test(bookingRequestReference)
     && Number.isSafeInteger(Number(bookingRequestReference)) ? Number(bookingRequestReference) : null;
-  const requestNotice = reference && !bookingRequests.some(item => Number(item.appointmentId) === reference)
-    ? `<section class="panel" id="booking-request-${reference}" tabindex="-1"><h2>Booking request</h2><p>This request isn’t available in your review queue. Check Needs attention for current requests.</p></section>`
+  const unavailableReference = reference && !bookingRequests.some(item => Number(item.appointmentId) === reference && item.effectiveStatus === 'pending')
+    ? reference : null;
+  const requestNotice = unavailableReference
+    ? `<section class="panel" id="booking-request-${reference}" data-booking-alert-unavailable tabindex="-1"><h3>Booking request unavailable</h3><p>This request is no longer available for review. See Needs attention for current requests.</p></section>`
     : '';
   const planningRequests = model.planningRequests || [];
   const rescheduleRequests = model.rescheduleRequests || [];
@@ -313,7 +315,7 @@ function renderDashboardPage(model, { staffAccessScriptPath = '/calendar/staff/c
   const bookingProblems = bookingProblemsContent(model.bookingProblems);
   const actionableCount = exceptionalFinalization.filter((item) => item.canFinalize).length;
   const requestCards = renderRequestQueue([
-    ...bookingRequests.map(item => ({ html: bookingRequestItem(item, model), requestedAt: item.requestedAt, awaitingClient: item.effectiveStatus === 'awaiting_client_confirmation' })),
+    ...bookingRequests.map(item => ({ html: bookingRequestItem(item, model, Number(item.appointmentId) !== unavailableReference), requestedAt: item.requestedAt, awaitingClient: item.effectiveStatus === 'awaiting_client_confirmation' })),
     ...planningRequests.map(item => ({ html: planningRequestItem(item), requestedAt: item.requested_at, awaitingClient: false })),
     ...rescheduleRequests.map(item => ({ html: rescheduleRequestItem(item), requestedAt: item.requestedAt, awaitingClient: false })),
   ], model.generatedAt);

@@ -105,11 +105,11 @@ test('a notification opens the current authorized booking card or an unavailable
   const current = renderDashboardPage(dashboard, { bookingRequestReference:'42' });
   assert.match(current, /<article class="booking-request" id="booking-request-42"/);
   assert.match(attentionPanel(current), /Synthetic Client[\s\S]*Synthetic Treatment/);
-  assert.doesNotMatch(current, /isn’t available in your review queue/);
+  assert.doesNotMatch(current, /<section[^>]*data-booking-alert-unavailable/);
 
   dashboard.bookingRequests = [];
   const handled = renderDashboardPage(dashboard, { bookingRequestReference:'42' });
-  assert.match(handled, /id="booking-request-42"[^>]*>[\s\S]*isn’t available in your review queue/);
+  assert.match(handled, /id="booking-request-42" data-booking-alert-unavailable tabindex="-1"><h3>Booking request unavailable<\/h3><p>This request is no longer available for review\. See Needs attention for current requests\.<\/p>/);
   assert.doesNotMatch(handled, /Synthetic Client|Synthetic Treatment/);
-  assert.doesNotMatch(renderDashboardPage(dashboard, { bookingRequestReference:'https://example.com' }), /isn’t available in your review queue/);
+  assert.doesNotMatch(renderDashboardPage(dashboard, { bookingRequestReference:'https://example.com' }), /data-booking-alert-unavailable tabindex|booking-request-https/);
 });
