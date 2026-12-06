@@ -44,7 +44,8 @@ async function prepareDb(f) {
     "CREATE TABLE staff_operational_team_members(staff_id bigint,team_id bigint,active boolean);" +
     "CREATE TABLE staff_operational_teams(id bigint,display_name text,active boolean);" +
     "CREATE TABLE booking_request_coordination_scopes(admin_id bigint,scope_kind text,team_id bigint,receive_alerts boolean,active boolean);" +
-    "ALTER TABLE staff_admin_accounts ADD COLUMN display_name text; UPDATE staff_admin_accounts SET display_name='Synthetic coordinator',business_role='owner',calendar_scope='all_business',permissions='{}' WHERE id=7;"
+    "ALTER TABLE staff_admin_accounts ADD COLUMN display_name text; UPDATE staff_admin_accounts SET display_name='Synthetic coordinator',business_role='owner',calendar_scope='all_business',permissions='{}' WHERE id=7;" +
+    "INSERT INTO staff_admin_accounts(id,display_name,active,business_role,calendar_scope,permissions) VALUES(8,'Synthetic scoped staff',true,'booking_operator','own_staff','{}');"
   );
   await f.sql.exec(migration.slice(start, end + marker.length));
   await f.sql.exec(read('203_whatsapp_booking_deliveries.sql'));
@@ -88,7 +89,7 @@ function loadCommit(db, state) {
   }
 }
 
-test('terms and a signed request create one durable Workspace hold and one pilot acknowledgement', async (t) => {
+async function proveFinalSubmission(t, alertFails) {
   const f = await createFixture({nativeUrl:null,morningOffer:true});
   t.after(f.close);
   await prepareDb(f);
@@ -96,6 +97,16 @@ test('terms and a signed request create one durable Workspace hold and one pilot
   const state = {};
   const commitBooking = loadCommit(db,state);
   const errors = [];
+  const queuedStaffAlerts = [];
+  let staffDispatch;
+  const dispatchStaffAlert = (input) => {
+    staffDispatch = dispatchBookingRequestAlerts({ ...input, queueAlert:async (...args) => {
+      queuedStaffAlerts.push(args);
+      if (alertFails) throw new Error('synthetic Workspace provider failure');
+      return { queued:1, accepted:1, failed:0 };
+    }});
+    return staffDispatch;
+  };
   const { createMorningWelcomeOfferService, pricingHash } = require('../src/services/morningWelcomeOffer');
   const { quoteWhatsAppBooking } = require('../src/services/whatsAppBookingQuote');
   const pricing = await createMorningWelcomeOfferService({db}).quoteItems([
@@ -141,7 +152,7 @@ test('terms and a signed request create one durable Workspace hold and one pilot
   app.use((req,_res,next)=>{req.log={info(){},warn(){}};next();});
   app.use(createWebhookRouter({
     booking,admission,
-    receiveBooking:createWhatsAppBookingIntake({db,commitBooking:async(...args)=>{
+    receiveBooking:createWhatsAppBookingIntake({db,dispatchStaffAlert,commitBooking:async(...args)=>{
       try { return await commitBooking(...args); }
       catch (error) { errors.push(error); throw error; }
     }}),
@@ -174,9 +185,13 @@ test('terms and a signed request create one durable Workspace hold and one pilot
   assert.equal(termsRow.appointment_id,null);
   assert.equal((await db.query('SELECT id FROM appointments')).rows.length,0);
   assert.equal(messages.length,1);
+  assert.equal(staffDispatch,undefined);
   const request = messages[0].interactive.action.buttons[0].reply;
   assert.equal(request.title,'Request appointment');
   await tap('wamid.request',request.id);
+  assert.ok(staffDispatch);
+  if (alertFails) await assert.rejects(staffDispatch,/synthetic Workspace provider failure/);
+  else assert.equal((await staffDispatch).recipients,1);
   await tap('wamid.request',request.id);
   assert.equal(messages.length,2);
   assert.equal(messages[1].text.body,PENDING_REPLY);
@@ -190,12 +205,10 @@ test('terms and a signed request create one durable Workspace hold and one pilot
   assert.equal((await db.query('SELECT id FROM appointments')).rows.length,1);
   assert.equal((await db.query("SELECT delivery_key FROM whatsapp_booking_deliveries WHERE state='accepted' AND delivery_key LIKE 'booking-pending:%'")).rows.length,1);
 
-  // The existing notification service can route this exact hold. The pilot
-  // webhook itself does not invoke it. Keep the delivery boundary mocked.
-  const queuedStaffAlerts = [];
-  const alert = await dispatchBookingRequestAlerts({db,appointmentId:rows[0].id,
-    queueAlert:async(...args)=>{queuedStaffAlerts.push(args);return {queued:1,accepted:1,failed:0};},
-  });
-  assert.equal(alert.recipients,1);
   assert.deepEqual(queuedStaffAlerts,[['booking_request:'+rows[0].id,{adminIds:[7]}]]);
-});
+}
+
+for (const alertFails of [false, true]) {
+  test('a signed request keeps one durable hold and acknowledgement when staff delivery ' + (alertFails ? 'fails' : 'succeeds'),
+    (t) => proveFinalSubmission(t, alertFails));
+}

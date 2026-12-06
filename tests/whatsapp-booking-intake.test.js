@@ -115,8 +115,10 @@ test('intake uses the exact accepted request and replays a receipt without writi
 test('intake recovers a concurrent commit and withholds acknowledgement without a pending receipt', async () => {
   let receipt;
   let otherExecutorCommitted = false;
+  const staffAlerts = [];
   const receive = createWhatsAppBookingIntake({
     db: {},
+    dispatchStaffAlert: async (input) => staffAlerts.push(input),
     readReceipt: async () => receipt,
     commitBooking: async () => {
       if (otherExecutorCommitted)
@@ -130,17 +132,21 @@ test('intake recovers a concurrent commit and withholds acknowledgement without 
   }]);
   otherExecutorCommitted = true;
   assert.equal((await receive(raw, sign(raw), settings))[0].appointmentId, '53');
+  assert.deepEqual(staffAlerts, []);
 });
 
 test('verified failures never receive a pending acknowledgement or expose the internal failure', async () => {
   const raw = payload();
+  const staffAlerts = [];
   for (const status of ['stale_whatsapp_action', 'intent_changed', 'conflict', 'whatsapp_price_changed', 'whatsapp_review_unavailable']) {
     const receive = createWhatsAppBookingIntake({
       db: {}, readReceipt: async () => null, commitBooking: async () => ({ status, reply:'private diagnostic' }),
+      dispatchStaffAlert: async (input) => staffAlerts.push(input),
     });
     assert.deepEqual(await receive(raw, null, settings), []);
     assert.deepEqual(await receive(raw, sign(raw), { ...settings, now:settings.now + 900_000 }), []);
     const [result] = await receive(raw, sign(raw), settings);
     assert.deepEqual(result, {status:'request_unconfirmed',senderMobile:action.senderMobile,acceptanceId:action.acceptanceId});
   }
+  assert.deepEqual(staffAlerts, []);
 });

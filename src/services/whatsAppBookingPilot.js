@@ -11,6 +11,7 @@ const { createWhatsAppBookingSubmission } = require('./whatsAppBookingSubmission
 const { createWhatsAppBookingRegistration } = require('./whatsAppBookingRegistration');
 const { createWhatsAppBookingNativeReview } = require('./whatsAppBookingNativeReview');
 const { createWhatsAppBookingIntake } = require('./whatsAppBookingIntake');
+const { dispatchBookingRequestAlerts } = require('./bookingRequestStaffAlerts');
 
 function createWhatsAppBookingPilot({
   enabled = false,
@@ -113,7 +114,10 @@ function createWhatsAppBookingPilot({
       admission,
       registration,
       bookingReady,
-      receiveBooking: receiveBooking ?? createWhatsAppBookingIntake({ db }),
+      receiveBooking: receiveBooking ?? createWhatsAppBookingIntake({
+        db,
+        dispatchStaffAlert: dispatchBookingRequestAlerts,
+      }),
       persistStatuses,
       receiveNativeReview:
         nativeReview &&
