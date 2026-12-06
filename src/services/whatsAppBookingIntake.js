@@ -3,12 +3,14 @@
 const { pool } = require('../db/pool');
 const { pendingRequestReceipt } = require('./whatsAppBookingRequestReceipt');
 const { commitAcceptedClientBooking } = require('./clientBookingCommit');
+const logger = require('../lib/logger');
 const { verifiedBookingTaps } = require('./whatsAppBookingActions');
 
 function createWhatsAppBookingIntake({
   db = pool,
   readReceipt = pendingRequestReceipt,
   commitBooking = commitAcceptedClientBooking,
+  dispatchStaffAlert,
 } = {}) {
   return async function receiveBookingRequests(raw, signature, configuration) {
     const replies = [];
@@ -25,6 +27,14 @@ function createWhatsAppBookingIntake({
         whatsappReviewHash: action.reviewHash,
         enableMorningOffer: true,
       });
+      if (committed.status === 'pending_resolution' && dispatchStaffAlert) {
+        // The writer has already committed. Keep staff push independent of the
+        // client acknowledgement and do not dispatch when recovering a receipt.
+        const appointmentId = committed.appointmentId;
+        void Promise.resolve()
+          .then(() => dispatchStaffAlert({ db, appointmentId }))
+          .catch(() => logger.warn({ appointmentId }, 'WhatsApp booking request saved but Workspace alert failed'));
+      }
       // Another executor may have committed after our first read.
       const receipt =
         committed.status === 'pending_resolution' ? committed : await readReceipt(db, action);
