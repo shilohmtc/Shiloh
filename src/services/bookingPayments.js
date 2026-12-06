@@ -1,3 +1,4 @@
+const { readAppointmentDepositEvidence } = require('./paymentReviewEvidence');
 const crypto = require('crypto');
 const { pool } = require('../db/pool');
 const { resolveCalendarAuthority, hasCapability, allowsAppointmentTarget } = require('./calendarAuthorization');
@@ -488,7 +489,7 @@ function createBookingPaymentService({
 
   // Opening Calendar details must never create an account, requirement, link or receipt.
   // Reuse the canonical payment position inside an enforced read-only snapshot.
-  async function readSummaryInTransaction(client, operator, appointmentId) {
+  async function readSummaryInTransaction(client, operator, appointmentId, { includeDeposit = false } = {}) {
     const subject = await loadSubject(client, appointmentId);
     assertTarget(operator, subject);
     const account = await accountFor(client, subject, { allowPriceReview: true });
@@ -496,17 +497,22 @@ function createBookingPaymentService({
       ? { available: true, state: 'needs_review', label: 'Payment review needed', outstanding: null }
       : { available: true, state: 'known', outstanding: (await position(client, account, subject, { summaryOnly: true })).outstanding,
         scopeLabel: subject.groupId ? 'Whole booking balance' : 'Appointment balance' };
+    if (includeDeposit && account?.id && !account.priceReview) {
+      summary.deposit = await readAppointmentDepositEvidence(client, {
+        accountId: account.id, appointmentId: subject.appointmentId, sharedBooking: Boolean(subject.groupId),
+      });
+    }
     return summary;
   }
 
-  async function getSummary({ adminId, appointmentId } = {}, { completion = false } = {}) {
+  async function getSummary({ adminId, appointmentId } = {}, { completion = false, includeDeposit = false } = {}) {
     const client = await db.connect();
     try {
       await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
       await client.query("SET LOCAL statement_timeout='2000ms'");
       if (completion) { const state = await getCompletionStateInTransaction(client, { adminId, appointmentId }); await client.query('COMMIT'); return state; }
       const operator = await resolveOperator(client, adminId, CAPABILITIES.VIEW);
-      const summary = await readSummaryInTransaction(client, operator, appointmentId);
+      const summary = await readSummaryInTransaction(client, operator, appointmentId, { includeDeposit });
       await client.query('COMMIT');
       return summary;
     } catch (error) {
