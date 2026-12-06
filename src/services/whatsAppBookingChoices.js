@@ -85,10 +85,20 @@ function createWhatsAppBookingChoices({
 
     const now = new Date(clock());
     const days = clinicDates(now);
-    if (date == null) return list('date', days);
+    async function futureSlotsForDate(candidate) {
+      const { slots } = await service.slots({ ...input, staffId, date: candidate });
+      return slots.filter((slot) => Date.parse(slot.startsAt) > now.getTime());
+    }
+    if (date == null) {
+      // Use the same online-booking authority as the time menu, within the original date horizon.
+      const options = await Promise.all(days.map(async (day) =>
+        (await futureSlotsForDate(day.id)).length > 0 ? day : null,
+      ));
+      return list('date', options.filter(Boolean));
+    }
     if (!days.some((row) => row.id === date)) return { status: 'unavailable' };
-    const { slots } = await service.slots({ ...input, staffId, date });
-    const future = slots.filter((slot) => Date.parse(slot.startsAt) > now.getTime());
+    // A client can still tap a date from an older menu after the schedule changes.
+    const future = await futureSlotsForDate(date);
     if (startsAt == null)
       return list(
         'time',
