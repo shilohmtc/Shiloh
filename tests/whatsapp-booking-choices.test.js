@@ -6,14 +6,16 @@ const { createWhatsAppBookingChoices } = require('../src/services/whatsAppBookin
 
 const senderMobile = '27820000001';
 const session = { crmV2ClientId: 55 };
-const now = Date.parse('2030-12-01T22:15:00.000Z');
-const slot = '2030-12-02T08:15:00.000Z';
+const now = Date.parse('2026-12-05T22:15:00.000Z');
+const slot = '2026-12-08T08:15:00.000Z';
 
 function fixture() {
   let reads = 0;
   let owner = true;
   let available = true;
   let reviewState = 'review';
+  const datesChecked = [];
+  const closedDates = new Set(['2026-12-06', '2026-12-07', '2026-12-09']);
   const choose = createWhatsAppBookingChoices({
     db: {},
     clock: () => now,
@@ -35,12 +37,14 @@ function fixture() {
           serviceId: 1,
           crmV2ClientId: 55,
           staffId: 7,
-          date: '2030-12-02',
+          date: input.date,
         });
+        datesChecked.push(input.date);
+        if (closedDates.has(input.date)) return { slots: [] };
         return {
           slots: [
-            { startsAt: '2030-12-01T22:00:00.000Z', time: '00:00' },
-            ...(available ? [{ startsAt: slot, time: '10:15' }] : []),
+            { startsAt: '2026-12-05T22:00:00.000Z', time: '00:00' },
+            ...(available ? [{ startsAt: input.date + 'T08:15:00.000Z', time: '10:15' }] : []),
           ],
         };
       },
@@ -66,6 +70,8 @@ function fixture() {
   });
   return {
     choose,
+    datesChecked,
+    closeDate: (date) => closedDates.add(date),
     select: (input = {}) => choose({ senderMobile, session, ...input }),
     reads: () => reads,
     takeSlot: () => {
@@ -93,7 +99,7 @@ test('verified client can choose a current treatment, practitioner and clinic-lo
     { id: 7, title: 'Fictional practitioner' },
   ]);
   const date = (await select({ serviceId: 1, staffId: 7 })).choices[0].id;
-  assert.equal(date, '2030-12-02');
+  assert.equal(date, '2026-12-08');
   const criteria = { serviceId: 1, staffId: 7, date };
   const times = await select(criteria);
   assert.deepEqual(times.choices, [{ id: slot, title: '10:15' }]);
@@ -119,7 +125,7 @@ test('missing proof, a mismatched mobile or an ownership change cannot read book
   }
   f.changeOwner();
   assert.deepEqual(
-    await f.select({ serviceId: 1, staffId: 7, date: '2030-12-02', startsAt: slot }),
+    await f.select({ serviceId: 1, staffId: 7, date: '2026-12-08', startsAt: slot }),
     { status: 'verification_required' },
   );
   assert.equal(f.reads(), 0);
@@ -127,11 +133,11 @@ test('missing proof, a mismatched mobile or an ownership change cannot read book
 
 test('forged choices and a slot taken after the menu was shown cannot continue', async () => {
   const f = fixture();
-  const criteria = { serviceId: 1, staffId: 7, date: '2030-12-02' };
+  const criteria = { serviceId: 1, staffId: 7, date: '2026-12-08' };
   for (const input of [
     { serviceId: 99 },
     { serviceId: 1, staffId: 8 },
-    { ...criteria, date: '2030-12-01' },
+    { ...criteria, date: '2026-12-05' },
     { page: -1 },
   ]) {
     assert.deepEqual(await f.select(input), { status: 'unavailable' });
@@ -141,4 +147,23 @@ test('forged choices and a slot taken after the menu was shown cannot continue',
   assert.deepEqual(await f.select({ ...criteria, startsAt: slot }), { status: 'slot_unavailable' });
   f.takeSlot();
   assert.deepEqual(await f.select({ ...criteria, startsAt: slot }), { status: 'slot_unavailable' });
+});
+
+test('date menu excludes Sunday, Monday and a configured closure within the Johannesburg seven-day horizon', async () => {
+  const f = fixture();
+  const criteria = { serviceId: 1, staffId: 7 };
+  const dates = await f.select(criteria);
+  assert.deepEqual(f.datesChecked, [
+    '2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12',
+  ]);
+  assert.deepEqual(dates.choices.map((row) => row.id), [
+    '2026-12-08', '2026-12-10', '2026-12-11', '2026-12-12',
+  ]);
+  f.closeDate(dates.choices[0].id);
+  assert.deepEqual((await f.select({ ...criteria, date: '2026-12-08' })).choices, []);
+  assert.deepEqual(await f.select({ ...criteria, date: '2026-12-08', startsAt: slot }), {
+    status: 'slot_unavailable',
+  });
+  f.takeSlot();
+  assert.equal((await f.select(criteria)).status, 'unavailable');
 });

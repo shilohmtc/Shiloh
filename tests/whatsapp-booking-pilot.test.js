@@ -169,13 +169,13 @@ test('staff-only native pilot delivers its draft Flow and completed registration
       return { query: pg.query.bind(pg), release() {} };
     },
   };
-  const now = Math.floor(Date.now() / 1000) * 1000;
+  const now = Date.parse('2026-12-05T22:30:00.000Z');
   const mobile = '27820000001';
   const other = '27820000002';
   const secret = 'fictional provider';
   const provider = { phoneNumberId: '12345', apiVersion: 'v26.0', accessToken: 'fictional' };
   const requests = [];
-  const startsAt = new Date(now + 24 * 3600_000).toISOString();
+  const anotherOpenDate = '2026-12-10';
   const treatment = { id: 1, name: 'Fictional treatment' };
   const practitioner = { id: 7, name: 'Fictional practitioner' };
   let receipt;
@@ -198,8 +198,11 @@ test('staff-only native pilot delivers its draft Flow and completed registration
       async practitioners() {
         return { practitioners: [practitioner] };
       },
-      async slots() {
-        return { service: treatment, practitioner, slots: [{ startsAt, time: '10:00' }] };
+      async slots({ date }) {
+        const slots = date === '2026-12-08' || date === anotherOpenDate
+          ? [{ startsAt: date + 'T08:00:00.000Z', time: '10:00' }]
+          : [];
+        return { service: treatment, practitioner, slots };
       },
       async review() {
         return { total: '650.00', quoteHash: 'fictional-price' };
@@ -325,7 +328,8 @@ test('staff-only native pilot delivers its draft Flow and completed registration
     null,
   ].entries()) {
     const selections = menu.interactive.action.sections[0].rows;
-    const id = selections[index === 2 ? 1 : 0].id;
+    if (index === 2) assert.deepEqual(selections.map(({ title }) => title), ['Tue, 08 Dec', 'Thu, 10 Dec']);
+    const id = selections[0].id;
     await post({
       id: 'wamid.nativeChoice' + index,
       type: 'interactive',
