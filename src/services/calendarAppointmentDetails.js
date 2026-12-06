@@ -58,7 +58,7 @@ function createCalendarAppointmentDetailsService({
       SELECT crm_v2_client_id,updated_at FROM appointments WHERE id=$1`, [id])).rows[0];
     if (!expected || !row || revision(row.updated_at) !== expected) throw failure('CALENDAR_DETAILS_STALE', 409);
     const values = await Promise.allSettled([
-      payments.getSummary({ adminId, appointmentId: id }), formStatus(adminId, appointment),
+      payments.getSummary({ adminId, appointmentId: id }, { includeDeposit: true }), formStatus(adminId, appointment),
       notes.get({ adminId, appointmentId: id }).then(value => ({ available: true, present: Boolean(String(value.notes || '').trim()) })),
       contact(adminId, row),
     ]);
@@ -71,6 +71,18 @@ function createCalendarAppointmentDetailsService({
         ? { ...projected[0], label: `${formatRand(projected[0].outstanding)} outstanding` }
         : unavailable(labels[0]);
     }
+    const deposit = projected[0].available ? projected[0].deposit : null;
+    let depositLabel = null;
+    if (deposit?.state === 'received' && /^\d+\.\d{2}$/.test(deposit.amount)) {
+      depositLabel = `Deposit received: ${formatRand(deposit.amount)}`;
+      if (deposit.pending) depositLabel += ' · another deposit payment is awaiting verification';
+    } else if (deposit?.state === 'pending') {
+      depositLabel = 'Deposit payment awaiting verification';
+    } else if (deposit?.state === 'review') {
+      depositLabel = 'Deposit status needs payment review';
+    }
+    if (depositLabel) projected[0] = { ...projected[0], depositLabel };
+    if (projected[0].deposit) delete projected[0].deposit;
     return { appointmentId: id, payment: projected[0], forms: projected[1], notes: projected[2], contact: projected[3],
       sharedBooking: Boolean(appointment.appointmentGroupId) };
   }

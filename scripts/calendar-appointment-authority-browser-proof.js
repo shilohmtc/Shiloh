@@ -34,7 +34,7 @@ function installedChrome() {
 }
 
 function calendarFixture(editable, cancellable = false) {
-  return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{--panel:#fff;--line:#dfe5df;--leaf-soft:#e7eee9;--leaf-deep:#294b3e}body{font-family:system-ui;background:#f7f5ef;padding:20px}.event-card{min-height:64px;border:1px solid #dfe5df;border-radius:14px;background:#fff;padding:14px;max-width:420px}.event-card h4{margin:4px 0}.event-meta{display:flex;gap:8px}.eyebrow{font-size:11px;text-transform:uppercase}</style></head><body><article class="event-card" data-event-id="appointment-42" data-kind="appointment" data-canonical="true" ${editable ? 'data-appointment-management-target="true" data-appointment-id="42"' : ''} ${cancellable ? 'data-allowed-operations="appointment:reschedule,appointment:cancel"' : ''} data-client-name="Client Example" data-client-mobile="+27 82 000 0000" data-service-name="Treatment Example" data-practitioner-names="Practitioner A" data-appointment-status="confirmed"><div class="event-time"><span class="event-time-range">09:00–10:00</span></div><span class="kind-pill">Appointment</span><h4>Client Example</h4><p class="event-client-mobile">+27 82 000 0000</p><p class="event-meta"><span class="event-practitioners">Practitioner A</span><span class="event-service-context"><span>Treatment Example</span></span><span class="event-state">confirmed</span></p></article><dialog data-calendar-management-panel><section class="management-card"><div class="panel-actions"><form class="panel-action visible" data-panel-action="appointment:cancel"><label><input type="checkbox" required name="confirmed"> Confirm cancellation</label><button type="submit">Cancel appointment</button></form></div></section></dialog><script>${calendarAppointmentDetailsClientScript()}</script><script>${calendarAppointmentCompactEditorClientScript()}</script><script>document.addEventListener('click',event=>{const card=event.target.closest('[data-appointment-management-target="true"]');if(!card||card.dataset.detailsEditBypass!=='true')return;const panel=document.querySelector('[data-calendar-management-panel]');panel.showModal();panel.dispatchEvent(new CustomEvent('shiloh:appointment-panel-open',{detail:{section:card.dataset.detailsManagementSection}}));});</script></body></html>`;
+  return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{--panel:#fff;--line:#dfe5df;--leaf-soft:#e7eee9;--leaf-deep:#294b3e}body{font-family:system-ui;background:#f7f5ef;padding:20px}.event-card{min-height:64px;border:1px solid #dfe5df;border-radius:14px;background:#fff;padding:14px;max-width:420px}.event-card h4{margin:4px 0}.event-meta{display:flex;gap:8px}.eyebrow{font-size:11px;text-transform:uppercase}</style></head><body><article class="event-card" data-event-id="appointment-42" data-kind="appointment" data-canonical="true" ${editable ? 'data-appointment-management-target="true" data-appointment-id="42"' : ''} ${cancellable ? 'data-allowed-operations="appointment:reschedule,appointment:cancel"' : ''} data-client-name="Client Example" data-client-mobile="+27 82 000 0000" data-service-name="Treatment Example" data-practitioner-names="Practitioner A" data-appointment-status="confirmed" data-starts-at="2026-09-11T07:00:00.000Z"><div class="event-time"><span class="event-time-range">09:00–10:00</span></div><span class="kind-pill">Appointment</span><h4>Client Example</h4><p class="event-client-mobile">+27 82 000 0000</p><p class="event-meta"><span class="event-practitioners">Practitioner A</span><span class="event-service-context"><span>Treatment Example</span></span><span class="event-state">confirmed</span></p></article><dialog data-calendar-management-panel><section class="management-card"><div class="panel-actions"><form class="panel-action visible" data-panel-action="appointment:cancel"><label><input type="checkbox" required name="confirmed"> Confirm cancellation</label><button type="submit">Cancel appointment</button></form></div></section></dialog><script>${calendarAppointmentDetailsClientScript()}</script><script>${calendarAppointmentCompactEditorClientScript()}</script><script>document.addEventListener('click',event=>{const card=event.target.closest('[data-appointment-management-target="true"]');if(!card||card.dataset.detailsEditBypass!=='true')return;const panel=document.querySelector('[data-calendar-management-panel]');panel.showModal();panel.dispatchEvent(new CustomEvent('shiloh:appointment-panel-open',{detail:{section:card.dataset.detailsManagementSection}}));});</script></body></html>`;
 }
 
 function linkedCancellationFixture() {
@@ -95,13 +95,36 @@ function fileUrl(filePath, query = '') {
 
     for (const state of states) {
       const page = await browser.newPage({ viewport: state.viewport });
-      await page.setContent(calendarFixture(false));
+      await page.route('https://workspace.test/calendar/read-only',
+        route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: calendarFixture(false) }));
+      await page.goto('https://workspace.test/calendar/read-only');
       const card = page.locator('.event-card');
       if ((await card.getAttribute('role')) !== 'button') throw new Error(`${state.name}: visible appointment is not interactive`);
+      let payment = { available: true, label: 'R295,00 outstanding', depositLabel: 'Deposit received: R295,00' };
+      const detailsUrl = /\/calendar\/read-only\/appointments\/42\/details(?:\?|$)/;
+      await page.route(detailsUrl, route => route.fulfill({
+        json: { appointmentId: 42, payment },
+      }));
       await card.click();
-      await page.locator('[data-appointment-details-dialog][open]').waitFor();
+      const details = page.locator('[data-appointment-details-dialog][open]');
+      await details.getByText('Deposit received: R295,00', { exact: true }).waitFor();
+      if ((await details.locator('[data-details-client]').textContent()) !== 'Client Example') throw new Error(`${state.name}: booking client is not shown`);
       if (await page.locator('[data-details-edit]').isVisible()) throw new Error(`${state.name}: read-only viewer received edit action`);
       await page.screenshot({ path: path.join(output, `${state.name}-appointment-details.png`), fullPage: true });
+
+      await details.getByRole('button', { name: 'Close appointment details' }).click();
+      payment = { available: true, label: 'R590,00 outstanding', depositLabel: 'Deposit payment awaiting verification' };
+      await card.click();
+      await details.getByText('Deposit payment awaiting verification', { exact: true }).waitFor();
+      if (await details.getByText('Deposit received: R295,00', { exact: true }).isVisible()) throw new Error(`${state.name}: stale verified deposit remained visible`);
+      await page.screenshot({ path: path.join(output, `${state.name}-appointment-deposit-pending.png`), fullPage: true });
+
+      await details.getByRole('button', { name: 'Close appointment details' }).click();
+      payment = { available: false, label: 'Payment details unavailable' };
+      await Promise.all([page.waitForResponse(detailsUrl), card.click()]);
+      await details.getByText('Payment details unavailable', { exact: true }).waitFor();
+      if (await details.locator('[data-details-deposit]').isVisible()) throw new Error(`${state.name}: unscoped deposit was visible`);
+      await page.unroute(detailsUrl);
 
       await page.goto(fileUrl(deepLinkFixturePath, '?view=day&date=2026-09-11&appointment=42&staff=all'));
       await page.locator('[data-appointment-details-dialog][open]').waitFor();
