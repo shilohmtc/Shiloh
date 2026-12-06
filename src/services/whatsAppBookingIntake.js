@@ -29,6 +29,11 @@ function createWhatsAppBookingIntake({
       const receipt =
         committed.status === 'pending_resolution' ? committed : await readReceipt(db, action);
       if (receipt) replies.push({ senderMobile: action.senderMobile, ...receipt });
+      else replies.push({
+        status: 'request_unconfirmed',
+        senderMobile: action.senderMobile,
+        acceptanceId: action.acceptanceId,
+      });
     }
     return replies;
   };

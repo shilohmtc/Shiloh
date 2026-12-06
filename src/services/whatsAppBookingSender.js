@@ -26,6 +26,7 @@ const KEYS = {
   terms: /^booking-terms:[a-f0-9]{64}$/,
   review: /^booking-menu:[a-f0-9]{64}$/,
   pending: /^booking-pending:[1-9][0-9]{0,18}$/,
+  unconfirmed: /^booking-unconfirmed:[1-9][0-9]{0,18}$/,
 };
 
 function messageBody(kind, input, chat, continuation, nativeReview, registration) {
@@ -138,6 +139,13 @@ function messageBody(kind, input, chat, continuation, nativeReview, registration
       },
     };
   }
+  if (kind === 'unconfirmed') return {
+    type: 'text',
+    text: {
+      body: 'We couldn’t verify that Reception received your request. Please check with Reception before trying again.',
+      preview_url: false,
+    },
+  };
   const text = { welcome: WELCOME_TEXT, reception: RECEPTION_TEXT, pending: PENDING_REPLY }[kind];
   if (input.text !== text) return null;
   return { type: 'text', text: { body: text, preview_url: false } };
@@ -271,6 +279,7 @@ function createWhatsAppBookingSender({
     deliverReceptionPrompt: (input) => deliver('reception', input),
     deliverRequestButton: (input) => deliver('button', input),
     deliverAcknowledgement: (input) => deliver('pending', input),
+    deliverUnconfirmedBooking: (input) => deliver('unconfirmed', input),
   };
 }
 
