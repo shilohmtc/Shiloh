@@ -72,7 +72,8 @@ function createWorkspacePushService({ db=pool, env=process.env, send=safePushReq
     if (events.rowCount) await db.query(`UPDATE workspace_push_subscriptions SET last_notification_id=GREATEST(last_notification_id,$2) WHERE id=$1`,[sub.id,events.rows.at(-1).id]);
     // Match My Shiloh's freshness window. A full page may omit newer categories; keep that alert generic.
     const describe = events.rowCount < 5 && events.rows.every(event => event.recent === true);
-    const categories = describe ? [...new Set(events.rows.map(event => /^(planning|handoff|booking_request):[1-9]\d*$/.exec(String(event.event_key || ''))?.[1]).filter(Boolean))] : [];
+    const eventCategories = describe ? events.rows.map(event => /^(planning|handoff|booking_request):[1-9]\d*$/.exec(String(event.event_key || ''))?.[1]) : [];
+    const categories = eventCategories.every(Boolean) ? [...new Set(eventCategories)] : [];
     const context = { count:events.rowCount, categories };
     if (context.count !== 1 || categories[0] !== 'booking_request') return context;
     const appointmentId = Number(events.rows[0].event_key.split(':')[1]);

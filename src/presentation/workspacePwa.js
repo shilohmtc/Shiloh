@@ -133,18 +133,24 @@ function workspaceAlertBookingRequestId(result) {
     && Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
-function workspaceAlertDescription(result, bookingRequestId = workspaceAlertBookingRequestId(result)) {
-if(bookingRequestId){
-  const preview=result.bookingRequestPreview;
-  if(typeof preview==='string'&&preview.trim()&&Array.from(preview).length<=205&&!/[\p{Cc}\p{Cf}]/u.test(preview))return preview;
-  return 'Booking request needs review.';
-}
-const fallback='Open Workspace to review updates.';
-if(!Number.isInteger(result?.count)||result?.count<1||!Array.isArray(result.categories))return fallback;
-const labels={booking_request:'Booking request update',planning:'Appointment planning update',handoff:'Reception update'};
-const categories=[...new Set(result.categories)];
-if(!categories.length||categories.some(key=>!Object.prototype.hasOwnProperty.call(labels,key)))return fallback;
-return categories.map(key=>labels[key]).join('. ')+'. Open Workspace to review.';
+function workspaceAlertCopy(result, bookingRequestId = workspaceAlertBookingRequestId(result)) {
+  const title = 'Shiloh Workspace';
+  if (bookingRequestId) {
+    const preview = result.bookingRequestPreview;
+    if (typeof preview === 'string' && preview.trim() && Array.from(preview).length <= 205 && !/[\p{Cc}\p{Cf}]/u.test(preview)) {
+      return { title, body: preview };
+    }
+  }
+  if (result?.count === 1 && Array.isArray(result.categories)
+    && result.categories.length === 1 && result.categories[0] === 'booking_request') {
+    return { title: 'New booking request', body: 'Open Workspace to review.', bookingRequestQueue: true };
+  }
+  const fallback = { title, body: 'Open Workspace to review updates.' };
+  if (!Number.isInteger(result?.count) || result.count < 1 || !Array.isArray(result.categories)) return fallback;
+  const labels = { booking_request:'Booking request update', planning:'Appointment planning update', handoff:'Reception update' };
+  const categories = [...new Set(result.categories)];
+  if (!categories.length || categories.some(key => !Object.prototype.hasOwnProperty.call(labels, key))) return fallback;
+  return { title, body: categories.map(key => labels[key]).join('. ') + '. Open Workspace to review.' };
 }
 
 function workspacePwaServiceWorkerScript() {
@@ -155,9 +161,9 @@ function workspacePwaServiceWorkerScript() {
   // The authenticated preview is limited to the approved booking summary. Every wake has a bounded fallback.
   // Opening Workspace still requires canonical staff authority.
   return script + workspaceBadgeWorkerScript() + `${workspaceAlertBookingRequestId.toString()}
-${workspaceAlertDescription.toString()}
+${workspaceAlertCopy.toString()}
 async function workspaceAlertContext(){
-const fallback={body:workspaceAlertDescription(null),data:{url:'/calendar/workspace'}};
+const fallback={...workspaceAlertCopy(null),data:{url:'/calendar/workspace'}};
 let timer;
 const controller=new AbortController();
 try{return await Promise.race([(async()=>{
@@ -167,10 +173,12 @@ const response=await fetch('/calendar/pwa/push/pending',{method:'POST',credentia
 if(!response.ok)return fallback;
 const result=await response.json();
 const bookingRequestId=workspaceAlertBookingRequestId(result);
-return {body:workspaceAlertDescription(result,bookingRequestId),data:bookingRequestId?{url:'/calendar/workspace',bookingRequestId}:fallback.data};
+const {title,body,bookingRequestQueue}=workspaceAlertCopy(result,bookingRequestId);
+const data=bookingRequestId?{url:'/calendar/workspace',bookingRequestId}:bookingRequestQueue?{url:'/calendar/workspace',bookingRequestQueue:true}:fallback.data;
+return {title,body,data};
 })(),new Promise(resolve=>{timer=setTimeout(()=>{controller.abort();resolve(fallback);},1500);})]);}catch(_error){return fallback;}finally{clearTimeout(timer);}
 }
-self.addEventListener('push',event=>{event.waitUntil(workspaceAlertContext().then(({body,data})=>self.registration.showNotification('Shiloh Workspace',{body,icon:'/calendar/pwa/icon-192.png',tag:'shiloh-workspace-attention',data})));invalidateBadgeCount();event.waitUntil(updateAppBadge());});\nself.addEventListener('notificationclick',event=>{const id=event.notification.data?.bookingRequestId;const url=Number.isSafeInteger(id)&&id>0?'/calendar/workspace?bookingRequest='+id+'#booking-request-'+id:'/calendar/workspace';event.notification.close();event.waitUntil(self.clients.openWindow(url));});\n`;
+self.addEventListener('push',event=>{event.waitUntil(workspaceAlertContext().then(({title,body,data})=>self.registration.showNotification(title,{body,icon:'/calendar/pwa/icon-192.png',tag:'shiloh-workspace-attention',data})));invalidateBadgeCount();event.waitUntil(updateAppBadge());});\nself.addEventListener('notificationclick',event=>{const id=event.notification.data?.bookingRequestId;const url=Number.isSafeInteger(id)&&id>0?'/calendar/workspace?bookingRequest='+id+'#booking-request-'+id:event.notification.data?.bookingRequestQueue===true?'/calendar/workspace#dashboard-attention':'/calendar/workspace';event.notification.close();event.waitUntil(self.clients.openWindow(url));});\n`;
 }
 
 function workspacePushClientScript() {
@@ -220,8 +228,41 @@ function installAction(){if(!androidDevice()||standalone()||!deferredInstallProm
 function installDoorway(){const button=document.querySelector('[data-workspace-install-doorway]');if(!button)return;const status=document.querySelector('[data-workspace-install-status]');if(standalone()){button.hidden=true;status.textContent='Shiloh Workspace is installed. Open it from your Home Screen to sign in.';return;}if(iosDevice()){document.body.classList.add('workspace-iphone-guide');button.hidden=true;status.hidden=true;const intro=document.querySelector('[data-workspace-install-intro]');if(intro)intro.hidden=true;document.querySelector('[data-workspace-install-title]').textContent='Add Shiloh Workspace to your iPhone.';document.querySelector('[data-workspace-android-steps]').hidden=true;document.querySelector('[data-workspace-ios-steps]').hidden=false;status.textContent='Use the steps for Safari or Chrome below.';const guide=document.querySelector('[data-workspace-ios-guide]');if(!guide.dataset.ready){bindWorkspaceIosInstallBrowser(guide,iosBrowser());guide.dataset.ready='true';}}button.textContent=iosDevice()?'Show iPhone steps':deferredInstallPrompt?'Install Shiloh Workspace':'Show install steps';if(button.dataset.ready)return;button.dataset.ready='true';button.addEventListener('click',async()=>{if(!deferredInstallPrompt){document.querySelector('[data-workspace-install-steps]').scrollIntoView({behavior:'smooth',block:'center'});return;}const prompt=deferredInstallPrompt;deferredInstallPrompt=null;button.textContent='Show install steps';await prompt.prompt();const choice=await prompt.userChoice.catch(()=>null);if(choice&&choice.outcome==='accepted'){status.textContent='Installed. Open Shiloh Workspace from your Home Screen to sign in.';button.hidden=true;}else{status.textContent='If the install did not complete, use Chrome’s menu and choose Install app when available.';}});}
 function banner(){let node=document.querySelector('[data-shiloh-pwa-status]');if(node)return node;node=document.createElement('div');node.setAttribute('data-shiloh-pwa-status','');node.setAttribute('role','status');node.setAttribute('aria-live','polite');node.hidden=true;node.style.cssText='position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));z-index:120;max-width:min(92vw,520px);transform:translateX(-50%);padding:10px 12px;border:1px solid #dfe5df;border-radius:12px;background:#fffdf9;color:#20322b;box-shadow:0 8px 26px rgba(20,45,35,.18);font:700 .78rem/1.35 system-ui,sans-serif;text-align:center';document.body.appendChild(node);return node;}
 function status(message,action){const node=banner();node.textContent='';if(!message){node.hidden=true;return;}node.hidden=false;node.append(document.createTextNode(message));if(action){const button=document.createElement('button');button.type='button';button.textContent=action.label;button.style.cssText='margin-left:8px;border:1px solid #496b5a;border-radius:999px;padding:5px 9px;background:#496b5a;color:#fff;font:inherit;cursor:pointer';button.addEventListener('click',action.run);node.appendChild(button);}}
+function bookingAlertFragment(){
+const match=/^#booking-request-([1-9][0-9]{0,15})$/.exec(location.hash);
+return location.hash==='#dashboard-attention'||(match&&Number.isSafeInteger(Number(match[1])))?location.hash:'';
+}
+function bookingAlertContinuation(){
+const key='shiloh-workspace-booking-alert';
+const path=location.pathname.replace(/\\/$/,'');
+const query=new URLSearchParams(location.search);
+try{
+  if(path===STAFF_ENTRY){
+    const reason=query.get('reason');
+    if(reason==='logout')sessionStorage.removeItem(key);
+    const fragment=bookingAlertFragment();
+    if(reason==='session'&&fragment)sessionStorage.setItem(key,JSON.stringify({fragment,expires:Date.now()+15*60*1000}));
+  }
+  if(path!=='/calendar/workspace')return false;
+  const saved=sessionStorage.getItem(key);
+  if(!saved)return false;
+  sessionStorage.removeItem(key);
+  if(query.has('bookingRequest')||location.hash)return false;
+  const {fragment,expires}=JSON.parse(saved);
+  if(!Number.isFinite(expires)||expires<=Date.now())return false;
+  if(fragment==='#dashboard-attention'){
+    location.replace('/calendar/workspace#dashboard-attention');
+    return false;
+  }
+  const match=/^#booking-request-([1-9][0-9]{0,15})$/.exec(fragment);
+  if(!match||!Number.isSafeInteger(Number(match[1])))return false;
+  location.replace('/calendar/workspace?bookingRequest='+match[1]+fragment);
+  return true;
+}catch(_error){return false;}
+}
+if(bookingAlertContinuation())return;
 function viewerPermitsWorkspace(viewer){return !!(viewer&&typeof viewer==='object'&&(viewer.calendarScope==='own_staff'||viewer.calendarScope==='business_all_staff'));}
-async function revalidate(){if(!standalone()||!protectedPath()||revalidating)return;const now=Date.now();if(now-lastRevalidation<15000)return;lastRevalidation=now;revalidating=true;try{const response=await fetch(SESSION_URL,{method:'GET',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});if(response.status===401){location.replace(STAFF_ENTRY+'?reason=session');return;}if(!response.ok){status('Shiloh could not verify your live session. Retry when connected.');return;}const body=await response.json().catch(()=>({}));if(body.recoveryRequired===true){location.replace(STAFF_ENTRY+'?reason=session');return;}if(!viewerPermitsWorkspace(body.viewer)){location.replace(STAFF_ENTRY+'?reason=access');return;}status('');}catch(_error){status('Shiloh is offline. Protected Workspace data will refresh only after reconnection.');}finally{revalidating=false;}}
+async function revalidate(){if(!standalone()||!protectedPath()||revalidating)return;const now=Date.now();if(now-lastRevalidation<15000)return;lastRevalidation=now;revalidating=true;try{const response=await fetch(SESSION_URL,{method:'GET',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});if(response.status===401){location.replace(STAFF_ENTRY+'?reason=session'+(location.pathname==='/calendar/workspace'?bookingAlertFragment():''));return;}if(!response.ok){status('Shiloh could not verify your live session. Retry when connected.');return;}const body=await response.json().catch(()=>({}));if(body.recoveryRequired===true){location.replace(STAFF_ENTRY+'?reason=session'+(location.pathname==='/calendar/workspace'?bookingAlertFragment():''));return;}if(!viewerPermitsWorkspace(body.viewer)){location.replace(STAFF_ENTRY+'?reason=access');return;}status('');}catch(_error){status('Shiloh is offline. Protected Workspace data will refresh only after reconnection.');}finally{revalidating=false;}}
 function updateReady(registration,releaseUpdate=false){
 if(!registration||!registration.waiting||(!releaseUpdate&&!navigator.serviceWorker.controller))return;
 appRegistration=registration;
@@ -281,6 +322,6 @@ module.exports = {
   augmentWorkspacePwaCsp,
   workspacePwaOfflineDocument,
   workspacePwaServiceWorkerScript,
-  workspaceAlertDescription,
+  workspaceAlertCopy,
   workspacePwaClientScript,
 };
