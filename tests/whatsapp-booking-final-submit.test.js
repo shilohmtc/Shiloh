@@ -24,7 +24,7 @@ const startsAt = '2099-10-26T06:30:00.000Z';
 const endsAt = '2099-10-26T08:00:00.000Z';
 const policy = { enabled:true, effectiveFrom:'2026-01-01T00:00:00Z', policyVersion:'fixture', rateBasisPoints:5000 };
 
-async function prepareDb(f) {
+async function prepareDb(f, { nativePostgres = false } = {}) {
   const read = (file) => readFileSync(path.join(__dirname, '../migrations', file), 'utf8');
   const migration = read('108_workspace_booking_request_resolution.sql');
   const start = migration.indexOf('CREATE OR REPLACE FUNCTION create_client_booking_approval_hold()');
@@ -38,9 +38,9 @@ async function prepareDb(f) {
     "ALTER TABLE appointment_services ADD COLUMN IF NOT EXISTS id bigint GENERATED ALWAYS AS IDENTITY;" +
     "ALTER TABLE booking_policy_acceptances ADD COLUMN IF NOT EXISTS id bigint GENERATED ALWAYS AS IDENTITY, ADD COLUMN IF NOT EXISTS service_text text, ADD COLUMN IF NOT EXISTS therapist_text text, ADD COLUMN IF NOT EXISTS preferred_date text, ADD COLUMN IF NOT EXISTS preferred_time text;" +
     "ALTER TABLE appointment_booking_approvals ADD COLUMN IF NOT EXISTS approver_staff_id bigint, ADD COLUMN IF NOT EXISTS approval_mode text, ADD COLUMN IF NOT EXISTS requested_client_id bigint, ADD COLUMN IF NOT EXISTS requested_crm_v2_client_id bigint, ADD COLUMN IF NOT EXISTS requested_client_phone text, ADD COLUMN IF NOT EXISTS requested_location_id bigint, ADD COLUMN IF NOT EXISTS requested_staff_id bigint, ADD COLUMN IF NOT EXISTS requested_staff_ids bigint[], ADD COLUMN IF NOT EXISTS requested_service_id bigint, ADD COLUMN IF NOT EXISTS requested_service_ids bigint[], ADD COLUMN IF NOT EXISTS requested_starts_at timestamptz, ADD COLUMN IF NOT EXISTS requested_ends_at timestamptz, ADD COLUMN IF NOT EXISTS requested_revision timestamptz;" +
-    "CREATE TABLE booking_intents(phone text PRIMARY KEY,service_text text,therapist_text text,preferred_date text,preferred_time text,service_verified boolean,status text,policy_version text,policy_accepted_at timestamptz,policy_channel text,updated_at timestamptz DEFAULT NOW());" +
+    "CREATE TABLE booking_intents(phone text PRIMARY KEY,service_text text,therapist_text text,preferred_date text,preferred_time text,service_verified boolean,status text,policy_version text,policy_accepted_at timestamptz,policy_channel text,created_at timestamptz DEFAULT NOW(),updated_at timestamptz DEFAULT NOW());" +
     "ALTER TABLE client_contacts ADD COLUMN id bigint, ADD COLUMN is_primary boolean;" +
-    "CREATE FUNCTION pg_advisory_xact_lock(integer, integer) RETURNS void LANGUAGE SQL AS 'SELECT NULL::void';" +
+    (nativePostgres ? '' : "CREATE FUNCTION pg_advisory_xact_lock(integer, integer) RETURNS void LANGUAGE SQL AS 'SELECT NULL::void';") +
     "CREATE TABLE staff_operational_team_members(staff_id bigint,team_id bigint,active boolean);" +
     "CREATE TABLE staff_operational_teams(id bigint,display_name text,active boolean);" +
     "CREATE TABLE booking_request_coordination_scopes(admin_id bigint,scope_kind text,team_id bigint,receive_alerts boolean,active boolean);" +
@@ -89,11 +89,47 @@ function loadCommit(db, state) {
   }
 }
 
-async function proveFinalSubmission(t, alertFails) {
-  const f = await createFixture({nativeUrl:null,morningOffer:true});
-  t.after(f.close);
-  await prepareDb(f);
-  const db = f.db;
+async function proveFinalSubmission(t, alertFails, nativeUrl = null) {
+  const f = await createFixture({nativeUrl,morningOffer:true});
+  let db = f.db;
+  let connections;
+  t.after(async () => {
+    try { if (connections) await connections.end(); }
+    finally { await f.close(); }
+  });
+  await prepareDb(f, { nativePostgres: Boolean(nativeUrl) });
+  if (nativeUrl) {
+    const schema = (await f.db.query('SELECT current_schema() AS name')).rows[0].name;
+    assert.match(schema, /^calendar_couples_creation_\d+_\d+$/);
+    const { Pool } = require('pg');
+    connections = new Pool({connectionString:nativeUrl, options:'-c search_path=' + schema, max:6});
+    db = connections;
+    const { BOOKING_POLICY_VERSION } = require('../src/config/bookingPolicyAuthority');
+    const priorAt = '2026-12-05T14:41:01.654321Z';
+    const prior = [mobile, BOOKING_POLICY_VERSION, priorAt];
+    await db.query(`
+      INSERT INTO booking_intents(phone,service_text,therapist_text,preferred_date,preferred_time,
+        service_verified,status,policy_version,policy_accepted_at,policy_channel,created_at,updated_at)
+      VALUES ($1,'Synthetic Swedish','Synthetic practitioner A','2099-10-26','08:30',
+        TRUE,'policy_accepted',$2,$3,'whatsapp',$3,$3)
+    `, prior);
+    const olderAcceptance = (await db.query(`
+      INSERT INTO booking_policy_acceptances(phone,crm_v2_client_id,service_text,therapist_text,
+        preferred_date,preferred_time,policy_version,accepted_at,policy_text_snapshot,channel)
+      VALUES ($1,55,'Synthetic Swedish','Synthetic practitioner A','2099-10-26','08:30',
+        $2,$3,'Original synthetic consent snapshot','whatsapp') RETURNING id
+    `, prior)).rows[0];
+    await db.query(`
+      INSERT INTO whatsapp_booking_deliveries(delivery_key,fingerprint,state,provider_message_id)
+      VALUES ('booking-request-button:' || $1,'${'0'.repeat(64)}','accepted','wamid.originalSynthetic')
+    `, [olderAcceptance.id]);
+    await db.query(`
+      INSERT INTO crm_audit_events(action,entity_type,entity_id,metadata)
+      VALUES ('synthetic.prior_acceptance','booking_policy_acceptance',$1,'{"record":"original"}')
+    `, [olderAcceptance.id]);
+  }
+  const originalAcceptances = (await db.query('SELECT to_jsonb(p) AS snapshot FROM booking_policy_acceptances p ORDER BY p.id')).rows;
+  const originalAudit = (await db.query("SELECT to_jsonb(a) AS snapshot FROM crm_audit_events a WHERE action='synthetic.prior_acceptance'")).rows;
   const state = {};
   const commitBooking = loadCommit(db,state);
   const errors = [];
@@ -128,7 +164,9 @@ async function proveFinalSubmission(t, alertFails) {
           // Replace only the staging clock, retaining the production INSERT and exact link.
           if (sql.includes('INSERT INTO booking_intents')) {
             assert.match(sql,/NOW\(\)/);
-            sql = sql.replace('NOW()', "TIMESTAMPTZ '" + acceptedAt + "'");
+            sql = sql.replaceAll('NOW()', "TIMESTAMPTZ '" + acceptedAt + "'");
+          } else if (nativeUrl && sql.includes('FOR UPDATE OF i,p')) {
+            sql = sql.replaceAll('NOW()', "TIMESTAMPTZ '" + acceptedAt + "'");
           }
           return client.query(sql,values);
         },
@@ -143,6 +181,7 @@ async function proveFinalSubmission(t, alertFails) {
   const messages = [];
   const sender = createWhatsAppBookingSender({db,provider,fingerprintKey:Buffer.alloc(32,3),enabled:true,
     authorizeDelivery:admission.authorizeDelivery,clock:()=>now,
+    chat:{},
     fetchImpl:async(_url,request)=>{
       messages.push(JSON.parse(request.body));
       return Response.json({messages:[{id:'wamid.synthetic'+messages.length}]});
@@ -156,7 +195,7 @@ async function proveFinalSubmission(t, alertFails) {
       try { return await commitBooking(...args); }
       catch (error) { errors.push(error); throw error; }
     }}),
-    receiveNativeReview:(raw,signature,configuration)=>native.receive(raw,signature,configuration,sender.deliverRequestButton),
+    receiveNativeReview:(raw,signature,configuration)=>native.receive(raw,signature,configuration,sender.deliverRequestButton,sender.deliverBookingMenu),
     ...sender,
   }));
   const server = app.listen(0,'127.0.0.1');
@@ -173,14 +212,22 @@ async function proveFinalSubmission(t, alertFails) {
       method:'POST',headers:{'Content-Type':'application/json','x-hub-signature-256':signature},body:raw,
     });
     await response.text();
-    assert.equal(response.status,200,errors.at(-1)?.message);
+    return response.status;
   };
 
   const terms = native.issue({recipient:mobile,crmV2ClientId:55,serviceId:81,staffId:11,startsAt,
     reviewHash:quote.reviewHash,inboundAt:now/1000,expires:now/1000+900});
   assert.ok(terms);
-  await tap('wamid.terms',terms);
-  const termsRow = (await db.query('SELECT accepted_at::text,appointment_id FROM booking_policy_acceptances')).rows[0];
+  if (nativeUrl) {
+    // Use separate pooled connections for overlapping provider retries. A send
+    // racing the existing claimed delivery may return 503 until its receipt is saved.
+    const statuses = await Promise.all([tap('wamid.terms',terms),tap('wamid.terms',terms)]);
+    assert.ok(statuses.includes(200) && statuses.every(status => status===200 || status===503), errors.at(-1)?.message);
+    assert.equal(await tap('wamid.terms',terms),200,errors.at(-1)?.message);
+  } else {
+    assert.equal(await tap('wamid.terms',terms),200,errors.at(-1)?.message);
+  }
+  const termsRow = (await db.query('SELECT accepted_at::text,appointment_id FROM booking_policy_acceptances ORDER BY id DESC LIMIT 1')).rows[0];
   assert.match(termsRow.accepted_at,/\.123456/);
   assert.equal(termsRow.appointment_id,null);
   assert.equal((await db.query('SELECT id FROM appointments')).rows.length,0);
@@ -188,11 +235,17 @@ async function proveFinalSubmission(t, alertFails) {
   assert.equal(staffDispatch,undefined);
   const request = messages[0].interactive.action.buttons[0].reply;
   assert.equal(request.title,'Request appointment');
-  await tap('wamid.request',request.id);
+  if (nativeUrl) {
+    const statuses = await Promise.all([tap('wamid.request',request.id),tap('wamid.request',request.id)]);
+    assert.ok(statuses.includes(200) && statuses.every(status => status===200 || status===503), errors.at(-1)?.message);
+  } else {
+    assert.equal(await tap('wamid.request',request.id),200,errors.at(-1)?.message);
+  }
   assert.ok(staffDispatch);
   if (alertFails) await assert.rejects(staffDispatch,/synthetic Workspace provider failure/);
   else assert.equal((await staffDispatch).recipients,1);
-  await tap('wamid.request',request.id);
+  assert.equal(await tap('wamid.request',request.id),200,errors.at(-1)?.message);
+  assert.deepEqual(errors, []);
   assert.equal(messages.length,2);
   assert.equal(messages[1].text.body,PENDING_REPLY);
   assert.doesNotMatch(messages[1].text.body,/deposit|payment|https?:\/\/|confirmed/i);
@@ -206,9 +259,19 @@ async function proveFinalSubmission(t, alertFails) {
   assert.equal((await db.query("SELECT delivery_key FROM whatsapp_booking_deliveries WHERE state='accepted' AND delivery_key LIKE 'booking-pending:%'")).rows.length,1);
 
   assert.deepEqual(queuedStaffAlerts,[['booking_request:'+rows[0].id,{adminIds:[7]}]]);
+  if (nativeUrl) {
+    const acceptanceHistory = (await db.query('SELECT to_jsonb(p) AS snapshot FROM booking_policy_acceptances p ORDER BY p.id')).rows;
+    assert.equal(acceptanceHistory.length,2);
+    assert.deepEqual(acceptanceHistory.slice(0,1),originalAcceptances);
+    assert.deepEqual((await db.query("SELECT to_jsonb(a) AS snapshot FROM crm_audit_events a WHERE action='synthetic.prior_acceptance'")).rows,originalAudit);
+  }
 }
 
 for (const alertFails of [false, true]) {
   test('a signed request keeps one durable hold and acknowledgement when staff delivery ' + (alertFails ? 'fails' : 'succeeds'),
     (t) => proveFinalSubmission(t, alertFails));
 }
+
+const nativeUrl = process.env.TEST_CALENDAR_COUPLES_DATABASE_URL;
+test('expired verified WhatsApp review recovers once under concurrent callbacks in native PostgreSQL',
+  { skip: !nativeUrl }, t => proveFinalSubmission(t, false, nativeUrl));
