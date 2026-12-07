@@ -16,9 +16,11 @@ function fixture() {
   let reviewState = 'review';
   const datesChecked = [];
   const closedDates = new Set(['2026-12-06', '2026-12-07', '2026-12-09']);
+  const noTimeDates = new Set();
   const choose = createWhatsAppBookingChoices({
     db: {},
     clock: () => now,
+    clinicWindow: async ({ date }) => ({ covered: !closedDates.has(date) }),
     authorizeOwner: async (_db, mobile, id) => owner && mobile === senderMobile && id === 55,
     service: {
       async catalogue() {
@@ -44,7 +46,7 @@ function fixture() {
         return {
           slots: [
             { startsAt: '2026-12-05T22:00:00.000Z', time: '00:00' },
-            ...(available ? [{ startsAt: input.date + 'T08:15:00.000Z', time: '10:15' }] : []),
+            ...(available && !noTimeDates.has(input.date) ? [{ startsAt: input.date + 'T08:15:00.000Z', time: '10:15' }] : []),
           ],
         };
       },
@@ -72,6 +74,7 @@ function fixture() {
     choose,
     datesChecked,
     closeDate: (date) => closedDates.add(date),
+    removeTimes: (date) => noTimeDates.add(date),
     select: (input = {}) => choose({ senderMobile, session, ...input }),
     reads: () => reads,
     takeSlot: () => {
@@ -166,4 +169,22 @@ test('date menu excludes Sunday, Monday and a configured closure within the Joha
   });
   f.takeSlot();
   assert.equal((await f.select(criteria)).status, 'unavailable');
+});
+test('only clinic-open days with no eligible times receive date notes and cannot be tapped', async () => {
+  const f = fixture();
+  f.removeTimes('2026-12-12');
+  const criteria = { serviceId: 1, staffId: 7 };
+  const result = await f.select(criteria);
+  assert.deepEqual(f.datesChecked, [
+    '2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12',
+  ]);
+  assert.deepEqual(result.choices.map(row => row.id), ['2026-12-08', '2026-12-10', '2026-12-11']);
+  assert.deepEqual(result.noTimeDates, ['Sat, 12 Dec']);
+  assert.equal(result.practitionerName, 'Fictional practitioner');
+  assert.deepEqual((await f.select({ ...criteria, date: '2026-12-12' })).choices, []);
+  f.takeSlot();
+  const empty = await f.select(criteria);
+  assert.equal(empty.status, 'unavailable');
+  assert.deepEqual(empty.choices, []);
+  assert.deepEqual(empty.noTimeDates, ['Tue, 08 Dec', 'Thu, 10 Dec', 'Fri, 11 Dec', 'Sat, 12 Dec']);
 });

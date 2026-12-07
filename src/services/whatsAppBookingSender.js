@@ -10,7 +10,7 @@ const {
   GREETING_BUTTONS,
   RECEPTION_TEXT,
 } = require('./whatsAppBookingEntry');
-const { STEP_TITLES, UNAVAILABLE, BOOKING_REVIEW_URL } = require('./whatsAppBookingChat');
+const { STEP_TITLES, UNAVAILABLE, BOOKING_REVIEW_URL, NO_DATES, dateMenuBody } = require('./whatsAppBookingChat');
 const { termsDelivery, TERMS } = require('./whatsAppBookingNativeReview');
 const { PENDING_REPLY } = require('./whatsAppBookingRequestReceipt');
 
@@ -75,7 +75,7 @@ function messageBody(kind, input, chat, continuation, nativeReview, registration
         type: 'interactive',
         interactive: {
           type: 'list',
-          body: { text: input.text },
+          body: { text: input.text === STEP_TITLES.date ? dateMenuBody(input.text, input.dateNotes) : input.text },
           action: {
             button: 'See options',
             sections: [
@@ -87,6 +87,8 @@ function messageBody(kind, input, chat, continuation, nativeReview, registration
     }
     if (input.type !== 'text' || typeof input.text !== 'string' || input.text.length > 1024)
       return null;
+    if (input.text === NO_DATES && input.dateNotes)
+      return { type: 'text', text: { body: dateMenuBody(NO_DATES, input.dateNotes), preview_url: false } };
     if (input.text === UNAVAILABLE)
       return { type: 'text', text: { body: input.text, preview_url: false } };
     const marker = '\nReview your appointment and booking terms: ' + BOOKING_REVIEW_URL;

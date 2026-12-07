@@ -19,6 +19,14 @@ const WHEN = new Intl.DateTimeFormat('en-ZA', {
 const WAMID = /^wamid\.[A-Za-z0-9+/_=-]{1,240}$/;
 const UNAVAILABLE =
   'This choice is no longer available. Return to your booking link to start again, or leave a message for Reception.';
+const NO_DATES = 'No appointment times are available in this date range.';
+function dateMenuBody(title, notes) {
+  if (!notes) return title;
+  const name = [...String(notes.practitionerName ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim()].slice(0, 48).join('');
+  if (!name || !Array.isArray(notes.dates) || !notes.dates.length || notes.dates.length > 5 ||
+      !notes.dates.every(date => typeof date === 'string' && date.length <= 20 && !/[\u0000-\u001f\u007f]/.test(date))) return title;
+  return [title, '', ...notes.dates.map(date => date + ': no times with ' + name)].join('\n');
+}
 const STEP_TITLES = {
   treatment: 'Choose a treatment',
   practitioner: 'Choose a practitioner',
@@ -130,6 +138,15 @@ function createWhatsAppBookingChat({ key, choices, nativeReview, db = pool, cloc
           title: 'More choices',
         });
       content = { type: 'list', text: STEP_TITLES[reply.kind], rows };
+      if (reply.kind === 'date' && reply.noTimeDates?.length) {
+        content.dateNotes = { dates: reply.noTimeDates, practitionerName: reply.practitionerName };
+      }
+    } else if (reply.kind === 'date' && reply.noTimeDates?.length) {
+      content = {
+        type: 'text',
+        text: NO_DATES,
+        dateNotes: { dates: reply.noTimeDates, practitionerName: reply.practitionerName },
+      };
     } else if (reply.status === 'review' && nativeReview) {
       const action = nativeReview.issue({
         recipient,
@@ -278,4 +295,4 @@ function createWhatsAppBookingChat({ key, choices, nativeReview, db = pool, cloc
   };
 }
 
-module.exports = { createWhatsAppBookingChat, STEP_TITLES, UNAVAILABLE, BOOKING_REVIEW_URL: BASE };
+module.exports = { NO_DATES, dateMenuBody, createWhatsAppBookingChat, STEP_TITLES, UNAVAILABLE, BOOKING_REVIEW_URL: BASE };
