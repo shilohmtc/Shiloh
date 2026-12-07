@@ -56,18 +56,6 @@
                   {
                     "id": "male",
                     "title": "Male"
-                  },
-                  {
-                    "id": "non_binary",
-                    "title": "Non-binary"
-                  },
-                  {
-                    "id": "other",
-                    "title": "Other"
-                  },
-                  {
-                    "id": "prefer_not_to_say",
-                    "title": "Prefer not to say"
                   }
                 ]
               },
