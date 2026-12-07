@@ -13,6 +13,7 @@ const {
 } = require('../src/services/whatsAppBookingEntry');
 const { PENDING_REPLY } = require('../src/services/whatsAppBookingRequestReceipt');
 const { issueBookingAction } = require('../src/services/whatsAppBookingActions');
+const { NO_DATES, STEP_TITLES } = require('../src/services/whatsAppBookingChat');
 
 test('booking-only sender respects admission and prevents duplicate provider attempts across instances', async (t) => {
   const db = new PGlite();
@@ -138,4 +139,47 @@ test('booking-only sender respects admission and prevents duplicate provider att
   });
   assert.equal(requests[4].body.text.body, RECEPTION_TEXT);
   assert.equal(requests.length, 5);
+});
+
+test('one date message carries bounded, non-tappable notes alongside eligible dates', async (t) => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(readFileSync(path.join(__dirname, '../migrations/203_whatsapp_booking_deliveries.sql'), 'utf8'));
+  const now = Date.UTC(2026, 11, 7);
+  const sent = [];
+  const sender = createWhatsAppBookingSender({
+    db,
+    enabled: true,
+    clock: () => now,
+    chat: { acceptsMenuRow: (id) => id === 'signed-fixture-date' },
+    provider: { phoneNumberId: '12345', apiVersion: 'v26.0', accessToken: 'fictional' },
+    fingerprintKey: Buffer.alloc(32, 17),
+    authorizeDelivery: async () => ({ allowed: true, serviceWindowEndsAt: new Date(now + 60_000).toISOString() }),
+    fetchImpl: async (_url, init) => {
+      sent.push(JSON.parse(init.body));
+      return Response.json({ messages: [{ id: 'wamid.synthetic' + sent.length }] });
+    },
+  });
+  const recipient = '27820000001';
+  const rows = [{ id: 'signed-fixture-date', title: 'Tue, 08 Dec' }];
+  const dateNotes = { practitionerName: 'Fictional practitioner', dates: ['Sat, 12 Dec'] };
+  const list = { recipient, type: 'list', text: STEP_TITLES.date, rows, dateNotes, deduplicationKey: 'booking-menu:' + 'a'.repeat(64) };
+  await sender.deliverBookingMenu(list);
+  await sender.deliverBookingMenu(list);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].interactive.body.text, 'Choose a date\n\nSat, 12 Dec: no times with Fictional practitioner');
+  assert.deepEqual(sent[0].interactive.action.sections[0].rows, rows);
+  assert.doesNotMatch(sent[0].interactive.body.text, /fully booked/i);
+  assert.ok(sent[0].interactive.action.sections[0].rows.every(row => row.title.length <= 24));
+
+  await sender.deliverBookingMenu({
+    recipient, type: 'text', text: NO_DATES, deduplicationKey: 'booking-menu:' + 'b'.repeat(64),
+    dateNotes: { practitionerName: 'x'.repeat(500), dates: ['Tue, 08 Dec', 'Wed, 09 Dec', 'Thu, 10 Dec', 'Fri, 11 Dec', 'Sat, 12 Dec'] },
+  });
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].type, 'text');
+  assert.equal(sent[1].interactive, undefined);
+  assert.equal(sent[1].text.body.match(/no times with /g).length, 5);
+  assert.ok(sent[1].text.body.length <= 1024);
+  assert.ok(!sent[1].text.body.includes('x'.repeat(49)));
 });
