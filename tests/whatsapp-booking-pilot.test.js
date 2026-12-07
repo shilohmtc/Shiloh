@@ -170,6 +170,8 @@ test('staff-only native pilot delivers its draft Flow and completed registration
     },
   };
   const now = Date.parse('2026-12-05T22:30:00.000Z');
+  // The webhook greeting also checks wall-clock time against the provider service window.
+  t.mock.timers.enable({ apis: ['Date'], now });
   const mobile = '27820000001';
   const other = '27820000002';
   const secret = 'fictional provider';
