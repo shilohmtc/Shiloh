@@ -2,6 +2,7 @@
 
 const { pool } = require('../db/pool');
 const booking = require('./myShilohBooking');
+const { getClinicWindowForDate } = require('./clinicHours');
 const { verifiedWhatsAppBookingOwner } = require('./whatsAppBookingContinuation');
 
 const PAGE_SIZE = 9; // Keep one row for More.
@@ -38,6 +39,7 @@ function createWhatsAppBookingChoices({
   continuation,
   authorizeOwner = verifiedWhatsAppBookingOwner,
   clock = Date.now,
+  clinicWindow = getClinicWindowForDate,
 } = {}) {
   if (typeof continuation?.issue !== 'function' || typeof continuation?.resume !== 'function') {
     throw new TypeError('Verified booking continuation required');
@@ -79,7 +81,8 @@ function createWhatsAppBookingChoices({
         practitioners.map((row) => ({ id: row.id, title: row.name })),
         page,
       );
-    if (!Number.isSafeInteger(staffId) || !practitioners.some((row) => row.id === staffId)) {
+    const practitioner = practitioners.find((row) => row.id === staffId);
+    if (!Number.isSafeInteger(staffId) || !practitioner) {
       return { status: 'unavailable' };
     }
 
@@ -91,10 +94,21 @@ function createWhatsAppBookingChoices({
     }
     if (date == null) {
       // Use the same online-booking authority as the time menu, within the original date horizon.
-      const options = await Promise.all(days.map(async (day) =>
-        (await futureSlotsForDate(day.id)).length > 0 ? day : null,
-      ));
-      return list('date', options.filter(Boolean));
+      const displayDays = days.filter(({ id }) => {
+        const weekday = new Date(id + 'T12:00:00Z').getUTCDay();
+        return weekday !== 0 && weekday !== 1;
+      });
+      const options = await Promise.all(displayDays.map(async (day) => {
+        const slots = await futureSlotsForDate(day.id);
+        if (slots.length) return { day, open: true, available: true };
+        const window = await clinicWindow({ db, date: day.id }).catch(() => null);
+        return { day, open: window?.covered === true, available: false };
+      }));
+      return {
+        ...list('date', options.filter(({ open, available }) => open && available).map(({ day }) => day)),
+        noTimeDates: options.filter(({ open, available }) => open && !available).map(({ day }) => day.title),
+        practitionerName: practitioner.name,
+      };
     }
     if (!days.some((row) => row.id === date)) return { status: 'unavailable' };
     // A client can still tap a date from an older menu after the schedule changes.
