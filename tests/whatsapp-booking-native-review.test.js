@@ -115,6 +115,7 @@ test('signed acceptance is sender-bound, retry-stable and subject to the current
       session: { crmV2ClientId: '42' },
       reviewHash: selection.reviewHash,
       policyAccepted: true,
+      recoverExpiredReview: true,
     })),
   );
   assert.deepEqual(sent, [

@@ -27,6 +27,10 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      - name: Prove seven-day WhatsApp scheduling reads and single-message date notes
+        run: node --test tests/whatsapp-booking-choices.test.js tests/whatsapp-booking-sender.test.js
+      - name: Prove browser review timestamps and native-only retry scope
+        run: node --test tests/whatsapp-booking-browser.test.js tests/whatsapp-booking-native-review.test.js
       - name: Run focused maintenance framework tests
         run: npm run test:maintenance-framework
       - name: Run focused controlled release migration tests
