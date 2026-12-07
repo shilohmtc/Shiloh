@@ -3,6 +3,8 @@
 const { createHmac } = require('node:crypto');
 const { verifiedWhatsAppMessages } = require('./whatsAppBookingActions');
 const WINDOW_MS = 24 * 60 * 60 * 1000;
+const STANDARD_MAX_ATTEMPTS = 20;
+const EXISTING_SLOT_MAX_ATTEMPTS = 23;
 
 function createWhatsAppBookingPilotAdmission({
   db,
@@ -11,6 +13,7 @@ function createWhatsAppBookingPilotAdmission({
   maximumAttempts,
   clock = Date.now,
 }) {
+  const existingSlotOnly = maximumAttempts === EXISTING_SLOT_MAX_ATTEMPTS;
   if (
     !db?.query ||
     typeof recipient !== 'string' ||
@@ -19,7 +22,7 @@ function createWhatsAppBookingPilotAdmission({
     key.length !== 32 ||
     !Number.isInteger(maximumAttempts) ||
     maximumAttempts < 1 ||
-    maximumAttempts > 20
+    (maximumAttempts > STANDARD_MAX_ATTEMPTS && !existingSlotOnly)
   ) {
     throw new TypeError('Pilot recipient, delivery cap and database are required');
   }
@@ -40,15 +43,19 @@ function createWhatsAppBookingPilotAdmission({
       windowEndsAt = Math.max(windowEndsAt, sentAt + WINDOW_MS);
     }
     if (!windowEndsAt) return false;
-    const result = await db.query(
-      `
-      INSERT INTO whatsapp_booking_pilot_admission(slot,recipient_hash,window_ends_at)
-      VALUES(1,$1,$2)
-      ON CONFLICT(slot) DO UPDATE SET window_ends_at=GREATEST(whatsapp_booking_pilot_admission.window_ends_at,EXCLUDED.window_ends_at)
-      WHERE whatsapp_booking_pilot_admission.recipient_hash=EXCLUDED.recipient_hash
-      RETURNING slot`,
-      [hash, new Date(windowEndsAt)],
-    );
+    // The extended allowance is for the existing matching staff slot only.
+    // It cannot admit a replacement sender or establish a new counter.
+    const statement = existingSlotOnly
+      ? `UPDATE whatsapp_booking_pilot_admission
+           SET window_ends_at=GREATEST(window_ends_at,$2)
+           WHERE slot=1 AND recipient_hash=$1
+           RETURNING slot`
+      : `INSERT INTO whatsapp_booking_pilot_admission(slot,recipient_hash,window_ends_at)
+         VALUES(1,$1,$2)
+         ON CONFLICT(slot) DO UPDATE SET window_ends_at=GREATEST(whatsapp_booking_pilot_admission.window_ends_at,EXCLUDED.window_ends_at)
+         WHERE whatsapp_booking_pilot_admission.recipient_hash=EXCLUDED.recipient_hash
+         RETURNING slot`;
+    const result = await db.query(statement, [hash, new Date(windowEndsAt)]);
     return result.rows.length === 1;
   }
 
