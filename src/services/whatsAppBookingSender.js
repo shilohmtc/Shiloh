@@ -11,7 +11,7 @@ const {
   RECEPTION_TEXT,
 } = require('./whatsAppBookingEntry');
 const { STEP_TITLES, UNAVAILABLE, BOOKING_REVIEW_URL } = require('./whatsAppBookingChat');
-const { termsDelivery, TERMS } = require('./whatsAppBookingNativeReview');
+const { termsDelivery, TERMS, RETRY_REVIEW_TEXT } = require('./whatsAppBookingNativeReview');
 const { PENDING_REPLY } = require('./whatsAppBookingRequestReceipt');
 
 const MOBILE = /^27[678][0-9]{8}$/;
@@ -87,7 +87,7 @@ function messageBody(kind, input, chat, continuation, nativeReview, registration
     }
     if (input.type !== 'text' || typeof input.text !== 'string' || input.text.length > 1024)
       return null;
-    if (input.text === UNAVAILABLE)
+    if (input.text === UNAVAILABLE || input.text === RETRY_REVIEW_TEXT)
       return { type: 'text', text: { body: input.text, preview_url: false } };
     const marker = '\nReview your appointment and booking terms: ' + BOOKING_REVIEW_URL;
     const separator = input.text.indexOf(marker);

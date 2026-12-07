@@ -11,6 +11,8 @@ const ID = /^[1-9][0-9]{0,18}$/;
 const HASH = /^[A-Za-z0-9_-]{43}$/;
 const TOKEN = /^shiloh_review\.([A-Za-z0-9_-]{50,190})\.([A-Za-z0-9_-]{43})$/;
 const LIFETIME_SECONDS = 15 * 60;
+const RETRY_REVIEW_TEXT =
+  'This tap did not submit an appointment. Please contact Reception for help continuing your request.';
 const TERMS = BOOKING_POLICY_TEXT.split('\n\nTo continue with this booking request,')[0];
 
 function createWhatsAppBookingNativeReview({ key, continuation, submit, clock = Date.now }) {
@@ -74,7 +76,7 @@ function createWhatsAppBookingNativeReview({ key, continuation, submit, clock = 
     };
   }
 
-  async function receive(raw, signature, configuration, deliverRequestButton) {
+  async function receive(raw, signature, configuration, deliverRequestButton, deliverMenu) {
     const processed = new Set();
     for (const message of verifiedWhatsAppMessages(raw, signature, configuration)) {
       if (
@@ -103,7 +105,18 @@ function createWhatsAppBookingNativeReview({ key, continuation, submit, clock = 
         session: { crmV2ClientId: selection.id },
         reviewHash: selection.hash,
         policyAccepted: true,
+        recoverExpiredReview: true,
       });
+      if (deliverMenu && ['review_changed', 'request_in_progress'].includes(result.status)) {
+        await deliverMenu({
+          recipient: message.from,
+          type: 'text',
+          text: RETRY_REVIEW_TEXT,
+          expiresAt: new Date(selection.expires * 1000).toISOString(),
+          deduplicationKey: 'booking-menu:' + createHash('sha256').update(message.id).digest('hex'),
+        });
+        continue;
+      }
       if (result.status !== 'ready' || result.recipient !== message.from) continue;
       await deliverRequestButton({
         recipient: result.recipient,
@@ -125,4 +138,4 @@ function termsDelivery(input) {
   };
 }
 
-module.exports = { createWhatsAppBookingNativeReview, termsDelivery, TERMS };
+module.exports = { createWhatsAppBookingNativeReview, termsDelivery, TERMS, RETRY_REVIEW_TEXT };
