@@ -1,6 +1,8 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
 const { PGlite } = require('@electric-sql/pglite');
 const express = require('express');
@@ -13,6 +15,7 @@ const { createWhatsAppBookingSubmission } = require('../src/services/whatsAppBoo
 test('registration returns to the original private review and a sender retry reuses the signed request', async (t) => {
   const db = new PGlite();
   t.after(() => db.close());
+  await db.exec(readFileSync(path.join(__dirname, '../migrations/203_whatsapp_booking_deliveries.sql'), 'utf8'));
   await db.exec(`
     CREATE TABLE crm_v2_clients(id bigint primary key, normalized_mobile text, status text, profile_status text, mobile_verified_at timestamptz);
     CREATE TABLE client_contacts(normalized_value text, contact_type text);
