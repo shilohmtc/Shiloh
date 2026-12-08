@@ -1,6 +1,8 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
 const { PGlite } = require('@electric-sql/pglite');
 const express = require('express');
@@ -13,11 +15,13 @@ const { createWhatsAppBookingSubmission } = require('../src/services/whatsAppBoo
 test('registration returns to the original private review and a sender retry reuses the signed request', async (t) => {
   const db = new PGlite();
   t.after(() => db.close());
+  await db.exec(readFileSync(path.join(__dirname, '../migrations/203_whatsapp_booking_deliveries.sql'), 'utf8'));
   await db.exec(`
     CREATE TABLE crm_v2_clients(id bigint primary key, normalized_mobile text, status text, profile_status text, mobile_verified_at timestamptz);
     CREATE TABLE client_contacts(normalized_value text, contact_type text);
     CREATE TABLE booking_intents(phone varchar(32) primary key, service_text text, therapist_text text, preferred_date text,
-      preferred_time text, service_verified boolean, status text, policy_version text, policy_accepted_at timestamptz, policy_channel text);
+      preferred_time text, service_verified boolean, status text, policy_version text, policy_accepted_at timestamptz, policy_channel text,
+      created_at timestamptz NOT NULL DEFAULT NOW(), updated_at timestamptz NOT NULL DEFAULT NOW());
     CREATE TABLE booking_policy_acceptances(id bigint generated always as identity primary key, phone varchar(32), crm_v2_client_id bigint,
       service_text text, therapist_text text, preferred_date text, preferred_time text, policy_version text, accepted_at timestamptz,
       policy_text_snapshot text, channel text, appointment_id bigint);
@@ -47,6 +51,11 @@ test('registration returns to the original private review and a sender retry reu
     validateCsrfToken: (_session, value) => value === 'fixture-csrf',
     rotateCsrfToken: async () => ({ ok: true, csrfToken: 'fixture-csrf' }),
   };
+  const submitReview = createWhatsAppBookingSubmission({
+    continuation,
+    actionSecret: 'fictional-key',
+    db: { connect: async () => connection },
+  });
   const outgoing = [];
   const app = express();
   app.use(
@@ -68,11 +77,10 @@ test('registration returns to the original private review and a sender retry reu
       },
       bookingBrowser: {
         continuation,
-        submit: createWhatsAppBookingSubmission({
-          continuation,
-          actionSecret: 'fictional-key',
-          db: { connect: async () => connection },
-        }),
+        submit(input) {
+          assert.equal(input.recoverExpiredReview, undefined);
+          return submitReview(input);
+        },
         async deliverRequestButton(message) {
           outgoing.push(message);
           if (outgoing.length === 1) throw new Error('Fictional outage');
@@ -140,7 +148,7 @@ test('registration returns to the original private review and a sender retry reu
     call('/booking/review', {
       method: 'POST',
       headers: { origin, cookie: signedIn, 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ policyAccepted, reviewHash, csrf }),
+      body: new URLSearchParams({ policyAccepted, reviewHash, csrf, recoverExpiredReview: 'true' }),
     });
   assert.equal((await submit('no')).status, 409);
   assert.equal((await submit('yes', 'stale')).status, 409);
@@ -154,6 +162,11 @@ test('registration returns to the original private review and a sender retry reu
   assert.equal(outgoing[0].action, outgoing[1].action);
   assert.equal(outgoing[0].deduplicationKey, outgoing[1].deduplicationKey);
   assert.equal((await db.query('SELECT id FROM booking_policy_acceptances')).rows.length, 1);
+  const { rows: [intent] } = await db.query(`
+    SELECT created_at <= policy_accepted_at AND updated_at <= policy_accepted_at AS timestamps_consistent
+    FROM booking_intents
+  `);
+  assert.equal(intent.timestamps_consistent, true);
   assert.equal(writes, 0);
   const payload = JSON.stringify({
     object: 'whatsapp_business_account',
