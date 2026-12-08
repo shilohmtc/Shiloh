@@ -153,20 +153,21 @@ for (const width of [390, 1440]) {
       };
     }, workspacePwaServiceWorkerScript());
     await page.addScriptTag({ content: workspacePwaClientScript() });
-    const summary = panel.getByText('Notification details on this device', { exact: true });
+    const diagnostic = page.locator('.workspace-links [data-workspace-alert-diagnostic]');
+    const summary = diagnostic.getByText('Notification details on this device', { exact: true });
     await summary.click();
-    await expect(panel).toContainText('Notification details are unavailable.');
+    await expect(diagnostic).toContainText('Notification details are unavailable.');
     await summary.click();
     await page.evaluate(() => window.deviceProof.wake());
     await summary.click();
     const expected = 'Detailed preview shown · Worker ' + appRelease();
-    await expect(panel).toContainText(expected);
-    await expect(panel).not.toContainText('Example client');
+    await expect(diagnostic).toContainText(expected);
+    await expect(diagnostic).not.toContainText('Example client');
     await page.screenshot({ path: info.outputPath('notification-details-' + width + '.png') });
     await summary.click();
     await page.evaluate(() => { window.deviceProof.dismiss(); window.deviceProof.spoof(); });
     await summary.click();
-    await expect(panel).toContainText('Notification details are unavailable.');
+    await expect(diagnostic).toContainText('Notification details are unavailable.');
     await summary.click();
     await page.evaluate(() => window.deviceProof.wake());
     expect(await page.evaluate(() => window.deviceProof.click())).toEqual({
@@ -175,12 +176,13 @@ for (const width of [390, 1440]) {
       dismissed: true,
     });
     await summary.click();
-    await expect(panel).toContainText(expected);
+    await expect(diagnostic).toContainText(expected);
     await page.evaluate(() => dispatchEvent(new Event('pagehide')));
     await summary.click();
-    await expect(panel).toContainText('Notification details are unavailable.');
+    await expect(diagnostic).toContainText('Notification details are unavailable.');
     allowed = false;
     await page.evaluate(() => dispatchEvent(new Event('pageshow')));
     await expect(panel).toBeHidden();
+    await expect(diagnostic).toBeHidden();
   });
 }

@@ -188,6 +188,8 @@ function handoffAlertDiagnostic(destination, record) {
 }
 
 function createAlertDiagnostic(panel) {
+  const links = panel.closest('[data-workspace-navigation-drawer]')?.querySelector('.workspace-links');
+  if (!links) return () => {};
   const details = document.createElement('details');
   const summary = document.createElement('summary');
   const status = document.createElement('p');
@@ -197,7 +199,8 @@ function createAlertDiagnostic(panel) {
   summary.style.cursor = 'pointer';
   details.hidden = true;
   details.append(summary, status);
-  panel.append(details);
+  details.dataset.workspaceAlertDiagnostic = '';
+  links.append(details);
   let tapped = null;
   let read = 0;
   let poll;
