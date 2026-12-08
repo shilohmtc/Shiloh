@@ -94,8 +94,9 @@ for (const status of ['pending', 'missing', 'awaiting_client_confirmation']) {
   });
 }
 
+
 for (const width of [390, 1440]) {
-  test('last notification on this device shows only the local worker result at ' + width, async ({ page }, info) => {
+  test('device notification details use the current alert or its transient click at ' + width, async ({ page }, info) => {
     const { workspacePwaServiceWorkerScript } = require('../src/presentation/workspacePwa');
     const { appRelease } = require('../src/presentation/appRelease');
     let allowed = true;
@@ -104,55 +105,80 @@ for (const width of [390, 1440]) {
     await page.goto('/iframe.html?id=workspace-production-surfaces--compact-menu-notifications-on&viewMode=story');
     const panel = page.locator('[data-workspace-notifications]');
     await expect(panel).toBeVisible();
-    await page.addScriptTag({ content: workspacePwaClientScript() });
-    const summary = panel.getByText('Last notification on this device', { exact: true });
-    await summary.click();
-    await expect(panel).toContainText('No notification has been recorded');
-    await summary.click();
-
-    const result = await page.evaluate(async script => {
+    await page.evaluate(script => {
       const handlers = {};
-      const displayed = [];
-      const fixture = {
-        addEventListener: (type, fn) => { handlers[type] = fn; },
-        registration: {
-          pushManager: { getSubscription: async () => ({ endpoint: 'https://example.invalid/device' }) },
-          showNotification: async (title, options) => displayed.push(options.body),
-        },
+      const container = new EventTarget();
+      const controller = {};
+      let current;
+      let posted;
+      let route;
+      const registration = {
+        scope: location.origin + '/calendar/',
+        getNotifications: async ({tag}) => current?.tag === tag ? [current] : [],
+        pushManager: { getSubscription: async () => ({ endpoint: 'https://example.invalid/device' }) },
+        showNotification: async (title, options) => { current = { ...options, close() { current = null; } }; },
       };
-      let slow = false;
-      const lookup = async (url, options) => {
+      function dispatch(data, source = controller) {
+        const event = new Event('message');
+        Object.assign(event, { data, origin: location.origin, source });
+        container.dispatchEvent(event);
+      }
+      Object.assign(container, { controller, getRegistration: async () => registration });
+      Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: container });
+      const fixture = {
+        location: { origin: location.origin },
+        addEventListener: (type, fn) => { handlers[type] = fn; },
+        registration,
+        clients: { openWindow: async path => {
+          route = path;
+          return { url: location.origin + path, postMessage(data) { posted = data; dispatch(data); } };
+        } },
+      };
+      const lookup = async url => {
         if (url !== '/calendar/pwa/push/pending') throw Error('Unexpected request');
-        if (slow) return new Promise((resolve, reject) =>
-          options.signal.addEventListener('abort', () => reject(Error('aborted')), { once: true }));
-        return Response.json({ count: 1, categories: ['booking_request'], bookingRequestId: 42,
-          bookingRequestPreview: 'Example client requested Example treatment.' });
+        return Response.json({count:1,categories:['booking_request'],bookingRequestId:42,
+          bookingRequestPreview:'Example client requested Example treatment.'});
       };
       new Function('self', 'fetch', script)(fixture, lookup);
-      async function wake() {
-        const promises = [];
-        handlers.push({ waitUntil: task => promises.push(task) });
-        await Promise.all(promises);
-      }
-      await wake();
-      const cache = await caches.open('workspace-local-alert-diagnostic-v1');
-      const read = async () => (await cache.match('/calendar/pwa/local-last-alert')).json();
-      const first = await read();
-      slow = true;
-      await wake();
-      return { first, last: await read(), entries: (await cache.keys()).length, displayed };
+      const run = async type => {
+        const tasks = [];
+        handlers[type]({ notification: current, waitUntil: task => tasks.push(task) });
+        await Promise.all(tasks);
+      };
+      window.deviceProof = {
+        wake: () => run('push'),
+        dismiss: () => current.close(),
+        spoof: () => dispatch({ type:'SHILOH_ALERT_OUTCOME', outcome:'timeout', workerVersion:'2.1.0-local' }, {}),
+        click: async () => { await run('notificationclick'); return { posted, route, dismissed: !current }; },
+      };
     }, workspacePwaServiceWorkerScript());
-    expect(result).toEqual({
-      first: { outcome: 'preview', workerVersion: appRelease() },
-      last: { outcome: 'timeout', workerVersion: appRelease() },
-      entries: 1,
-      displayed: ['Example client requested Example treatment.', 'Open Workspace to review updates.'],
+    await page.addScriptTag({ content: workspacePwaClientScript() });
+    const summary = panel.getByText('Notification details on this device', { exact: true });
+    await summary.click();
+    await expect(panel).toContainText('Notification details are unavailable.');
+    await summary.click();
+    await page.evaluate(() => window.deviceProof.wake());
+    await summary.click();
+    const expected = 'Detailed preview shown · Worker ' + appRelease();
+    await expect(panel).toContainText(expected);
+    await expect(panel).not.toContainText('Example client');
+    await page.screenshot({ path: info.outputPath('notification-details-' + width + '.png') });
+    await summary.click();
+    await page.evaluate(() => { window.deviceProof.dismiss(); window.deviceProof.spoof(); });
+    await summary.click();
+    await expect(panel).toContainText('Notification details are unavailable.');
+    await summary.click();
+    await page.evaluate(() => window.deviceProof.wake());
+    expect(await page.evaluate(() => window.deviceProof.click())).toEqual({
+      route: '/calendar/workspace?bookingRequest=42#booking-request-42',
+      posted: { type:'SHILOH_ALERT_OUTCOME', outcome:'preview', workerVersion:appRelease() },
+      dismissed: true,
     });
     await summary.click();
-    await expect(panel).toContainText('Preview lookup timed out · Worker ' + appRelease());
-    await expect(panel).not.toContainText('Example client');
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: info.outputPath('last-notification-' + width + '.png') });
+    await expect(panel).toContainText(expected);
+    await page.evaluate(() => dispatchEvent(new Event('pagehide')));
+    await summary.click();
+    await expect(panel).toContainText('Notification details are unavailable.');
     allowed = false;
     await page.evaluate(() => dispatchEvent(new Event('pageshow')));
     await expect(panel).toBeHidden();

@@ -153,8 +153,7 @@ function workspaceAlertCopy(result, bookingRequestId = workspaceAlertBookingRequ
   return { title, body: categories.map(key => labels[key]).join('. ') + '. Open Workspace to review.' };
 }
 
-const ALERT_DIAGNOSTIC_CACHE = 'workspace-local-alert-diagnostic-v1';
-const ALERT_DIAGNOSTIC_KEY = '/calendar/pwa/local-last-alert';
+const WORKSPACE_ALERT_TAG = 'shiloh-workspace-attention';
 const ALERT_OUTCOMES = {
   "preview": "Detailed preview shown",
   "category": "Category shown",
@@ -172,44 +171,78 @@ function validAlertDiagnostic(record) {
 }
 
 function alertDiagnosticConstants() {
-  return `const ALERT_DIAGNOSTIC_CACHE=${JSON.stringify(ALERT_DIAGNOSTIC_CACHE)};
-const ALERT_DIAGNOSTIC_KEY=${JSON.stringify(ALERT_DIAGNOSTIC_KEY)};
+  return `const WORKSPACE_ALERT_TAG=${JSON.stringify(WORKSPACE_ALERT_TAG)};
 const ALERT_OUTCOMES=${JSON.stringify(ALERT_OUTCOMES)};
 ${validAlertDiagnostic.toString()}`;
 }
 
-async function saveAlertDiagnostic(outcome) {
-  try {
-    const record = { outcome, workerVersion: APP_RELEASE };
-    if (!validAlertDiagnostic(record)) return;
-    const cache = await caches.open(ALERT_DIAGNOSTIC_CACHE);
-    await cache.put(ALERT_DIAGNOSTIC_KEY, new Response(JSON.stringify(record)));
-  } catch { /* The alert can still be shown when local storage is unavailable. */ }
+function handoffAlertDiagnostic(destination, record) {
+  if (!destination?.url || !validAlertDiagnostic(record)) return;
+  const page = new URL(destination.url);
+  if (page.origin !== self.location.origin || page.pathname !== '/calendar/workspace') return;
+  destination.postMessage({
+    type: 'SHILOH_ALERT_OUTCOME',
+    outcome: record.outcome,
+    workerVersion: record.workerVersion,
+  });
 }
 
 function createAlertDiagnostic(panel) {
   const details = document.createElement('details');
   const summary = document.createElement('summary');
   const status = document.createElement('p');
-  summary.textContent = 'Last notification on this device';
+  const unavailable = 'Notification details are unavailable. Open this section while a Workspace alert is on screen or just after tapping it.';
+  summary.textContent = 'Notification details on this device';
   summary.style.minHeight = '24px';
   summary.style.cursor = 'pointer';
   details.hidden = true;
   details.append(summary, status);
   panel.append(details);
-  details.addEventListener('toggle', async () => {
+  let tapped = null;
+  let read = 0;
+  let poll;
+  async function refresh() {
+    const revision = ++read;
     if (!details.open || details.hidden) return;
+    let active = null;
     try {
-      const response = await caches.match(ALERT_DIAGNOSTIC_KEY, { cacheName: ALERT_DIAGNOSTIC_CACHE });
-      const record = response && await response.json();
-      status.textContent = validAlertDiagnostic(record)
-        ? ALERT_OUTCOMES[record.outcome] + ' · Worker ' + record.workerVersion
-        : 'No notification has been recorded on this device yet.';
-    } catch {
-      status.textContent = 'Notification details are unavailable on this device.';
-    }
+      const registration = await navigator.serviceWorker?.getRegistration('/calendar/workspace');
+      if (registration?.scope === location.origin + '/calendar/') {
+        const current = await registration.getNotifications({ tag: WORKSPACE_ALERT_TAG });
+        if (current.length === 1) active = current[0].data?.diagnostic;
+      }
+    } catch { /* Some browsers cannot enumerate displayed notifications. */ }
+    if (read !== revision || !details.open || details.hidden) return;
+    if (active) tapped = null;
+    const record = active || tapped;
+    status.textContent = validAlertDiagnostic(record)
+      ? ALERT_OUTCOMES[record.outcome] + ' · Worker ' + record.workerVersion
+      : unavailable;
+  }
+  navigator.serviceWorker?.addEventListener('message', event => {
+    if (event.origin !== location.origin || !event.source || event.source !== navigator.serviceWorker.controller
+      || event.data?.type !== 'SHILOH_ALERT_OUTCOME' || !validAlertDiagnostic(event.data)) return;
+    tapped = { outcome: event.data.outcome, workerVersion: event.data.workerVersion };
+    refresh();
   });
-  return details;
+  addEventListener('pagehide', () => { tapped = null; details.open = false; status.textContent = ''; });
+  function watchDisplayedAlert() {
+    clearInterval(poll);
+    ++read;
+    if (details.open && !details.hidden && document.visibilityState === 'visible') {
+      refresh();
+      poll = setInterval(refresh, 2000);
+    } else {
+      status.textContent = '';
+    }
+  }
+  details.addEventListener('toggle', watchDisplayedAlert);
+  document.addEventListener('visibilitychange', watchDisplayedAlert);
+  return function setAllowed(allowed) {
+    details.hidden = !allowed;
+    if (!allowed) { tapped = null; details.open = false; status.textContent = ''; }
+    else refresh();
+  };
 }
 
 function workspacePwaServiceWorkerScript() {
@@ -222,7 +255,7 @@ function workspacePwaServiceWorkerScript() {
   return script + workspaceBadgeWorkerScript() + `${workspaceAlertBookingRequestId.toString()}
 ${workspaceAlertCopy.toString()}
 ${alertDiagnosticConstants()}
-${saveAlertDiagnostic.toString()}
+${handoffAlertDiagnostic.toString()}
 async function workspaceAlertContext(){
 const fallback={...workspaceAlertCopy(null),data:{url:'/calendar/workspace'}};
 let timer;
@@ -240,14 +273,14 @@ const outcome=bookingRequestId && body===result.bookingRequestPreview?'preview':
 return {title,body,data,outcome};
 })(),new Promise(resolve=>{timer=setTimeout(()=>{resolve({...fallback,outcome:'timeout'});controller.abort();},1500);})]);}catch(_error){return {...fallback,outcome:'unavailable'};}finally{clearTimeout(timer);}
 }
-self.addEventListener('push',event=>{event.waitUntil(workspaceAlertContext().then(async ({title,body,data,outcome})=>{await self.registration.showNotification(title,{body,icon:'/calendar/pwa/icon-192.png',tag:'shiloh-workspace-attention',data});await saveAlertDiagnostic(outcome);}));invalidateBadgeCount();event.waitUntil(updateAppBadge());});\nself.addEventListener('notificationclick',event=>{const id=event.notification.data?.bookingRequestId;const url=Number.isSafeInteger(id)&&id>0?'/calendar/workspace?bookingRequest='+id+'#booking-request-'+id:event.notification.data?.bookingRequestQueue===true?'/calendar/workspace#dashboard-attention':'/calendar/workspace';event.notification.close();event.waitUntil(self.clients.openWindow(url));});\n`;
+self.addEventListener('push',event=>{event.waitUntil(workspaceAlertContext().then(({title,body,data,outcome})=>self.registration.showNotification(title,{body,icon:'/calendar/pwa/icon-192.png',tag:WORKSPACE_ALERT_TAG,data:{...data,diagnostic:{outcome,workerVersion:APP_RELEASE}}})));invalidateBadgeCount();event.waitUntil(updateAppBadge());});\nself.addEventListener('notificationclick',event=>{const id=event.notification.data?.bookingRequestId;const url=Number.isSafeInteger(id)&&id>0?'/calendar/workspace?bookingRequest='+id+'#booking-request-'+id:event.notification.data?.bookingRequestQueue===true?'/calendar/workspace#dashboard-attention':'/calendar/workspace';const diagnostic=event.notification.data?.diagnostic;event.notification.close();event.waitUntil(self.clients.openWindow(url).then(destination=>{try{handoffAlertDiagnostic(destination,diagnostic);}catch{/* The destination may already have closed. */}}));});\n`;
 }
 
 function workspacePushClientScript() {
   return `\n(()=>{'use strict';${workspaceBadgeClientScript()}const panel=document.querySelector('[data-workspace-notifications]');if(!panel)return;const button=panel.querySelector('[data-workspace-push-toggle]'),status=panel.querySelector('[data-workspace-push-status]');let busy=false,checking=false;
 ${alertDiagnosticConstants()}
 ${createAlertDiagnostic.toString()}
-const diagnostic=createAlertDiagnostic(panel);
+const setDiagnosticAllowed=createAlertDiagnostic(panel);
 function tell(message){status.textContent=message;}
 function paint(enabled,label){button.dataset.enabled=String(enabled);button.setAttribute('aria-checked',String(enabled));button.title=enabled?'Registered for this account. Delivery depends on phone settings. App badge: Dashboard Needs attention count; a new alert requests a dot until refreshed. On iPhone, allow Badges in notification settings. Android uses notification dots; your phone controls the display.':'';button.setAttribute('aria-description',button.title);const state=button.querySelector('[data-workspace-push-state]');if(state)state.textContent=label||(enabled?'On':'Off');const track=button.querySelector('.workspace-switch-track');if(track)track.hidden=Boolean(label);}
 function standalone(){return matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;}
@@ -258,7 +291,7 @@ async function config(){return json(await request('/calendar/pwa/push/config',{c
 async function deviceStatus(endpoint){return json(await request('/calendar/pwa/push/status',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint})}));}
 async function post(path,body){const csrf=await request('/calendar/staff-auth/csrf',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'});if(!csrf.ok)throw Error('Sign in to Workspace again.');return json(await request('/calendar/pwa/push/'+path,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-shiloh-csrf-token':(await csrf.json()).csrfToken},body:JSON.stringify(body)}));}
 async function registrationReady(){let timer;try{return await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Refresh Workspace to finish device setup.')),8000);})]);}finally{clearTimeout(timer);}}
-async function refresh(message=''){if(busy||checking)return;checking=true;button.disabled=true;paint(false,'Checking');try{const settings=await config();diagnostic.hidden=!settings.allowed;if(!settings.allowed){await clearBadge();panel.hidden=true;paint(false);return;}panel.hidden=false;if(!standalone()){paint(false);tell('Open Shiloh Workspace from your Home Screen to set up notifications.');return;}if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window)){paint(false);tell('Notifications are unavailable here. Update your phone and reopen the app.');return;}if(Notification.permission==='denied'){await clearBadge();paint(false);tell('In phone settings, open Notifications → Shiloh Workspace and allow notifications and Badges.');return;}if(!settings.configured){paint(false);tell('Workspace notifications are temporarily unavailable.');return;}if(Notification.permission!=='granted'){await clearBadge();button.disabled=false;paint(false);tell(message||'Tap Notifications, then allow alerts on this phone.');return;}const registration=await registrationReady();const subscription=await registration.pushManager.getSubscription();const enabled=subscription?((await deviceStatus(subscription.endpoint)).enabled===true):false;button.disabled=false;paint(enabled);if(enabled)refreshBadge();else await clearBadge();tell(message||(enabled?'':subscription?'Tap Notifications to reconnect this device to your account.':'Tap Notifications to turn on alerts on this device.'));}catch(error){diagnostic.hidden=true;await clearBadge();panel.hidden=false;paint(false,'Unknown');tell(error.message);}finally{checking=false;}}
+async function refresh(message=''){if(busy||checking)return;checking=true;button.disabled=true;paint(false,'Checking');try{const settings=await config();setDiagnosticAllowed(settings.allowed===true);if(!settings.allowed){await clearBadge();panel.hidden=true;paint(false);return;}panel.hidden=false;if(!standalone()){paint(false);tell('Open Shiloh Workspace from your Home Screen to set up notifications.');return;}if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window)){paint(false);tell('Notifications are unavailable here. Update your phone and reopen the app.');return;}if(Notification.permission==='denied'){await clearBadge();paint(false);tell('In phone settings, open Notifications → Shiloh Workspace and allow notifications and Badges.');return;}if(!settings.configured){paint(false);tell('Workspace notifications are temporarily unavailable.');return;}if(Notification.permission!=='granted'){await clearBadge();button.disabled=false;paint(false);tell(message||'Tap Notifications, then allow alerts on this phone.');return;}const registration=await registrationReady();const subscription=await registration.pushManager.getSubscription();const enabled=subscription?((await deviceStatus(subscription.endpoint)).enabled===true):false;button.disabled=false;paint(enabled);if(enabled)refreshBadge();else await clearBadge();tell(message||(enabled?'':subscription?'Tap Notifications to reconnect this device to your account.':'Tap Notifications to turn on alerts on this device.'));}catch(error){setDiagnosticAllowed(false);await clearBadge();panel.hidden=false;paint(false,'Unknown');tell(error.message);}finally{checking=false;}}
 button.addEventListener('click',async()=>{if(busy||checking)return;busy=true;button.disabled=true;let failure='';try{const enabling=button.dataset.enabled!=='true';let permission=Notification.permission;if(enabling&&permission==='default')permission=await Notification.requestPermission();if(enabling&&permission!=='granted')throw Error('Notifications were not allowed on this device.');const registration=await registrationReady();let subscription=await registration.pushManager.getSubscription();if(!enabling){await clearBadge();if(subscription){await post('unsubscribe',{endpoint:subscription.endpoint});await subscription.unsubscribe();}}else{const settings=await config();if(!settings.configured||!settings.allowed)throw Error('Workspace notifications are unavailable.');let created=false;if(!subscription){subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes(settings.publicKey)});created=true;}try{const result=await post('subscribe',{subscription:subscription.toJSON()});if(!result.enabled)throw Error('Workspace notifications are unavailable.');}catch(error){if(created)await subscription.unsubscribe().catch(()=>{});throw error;}}}catch(error){failure=error.message;}finally{busy=false;refresh(failure);}});refresh();addEventListener('pageshow',()=>refresh());addEventListener('online',()=>refresh());document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refresh();});})();`;
 }
 
