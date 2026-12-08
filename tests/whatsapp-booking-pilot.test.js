@@ -158,7 +158,8 @@ test('staff-only native pilot delivers its draft Flow and completed registration
   await pg.exec(`
     CREATE TABLE booking_intents(phone varchar(32) primary key, service_text text, therapist_text text,
       preferred_date text, preferred_time text, service_verified boolean, status text, policy_version text,
-      policy_accepted_at timestamptz, policy_channel text);
+      policy_accepted_at timestamptz, policy_channel text,
+      created_at timestamptz NOT NULL DEFAULT NOW(), updated_at timestamptz NOT NULL DEFAULT NOW());
     CREATE TABLE booking_policy_acceptances(id bigint generated always as identity primary key, phone varchar(32),
       crm_v2_client_id bigint, service_text text, therapist_text text, preferred_date text, preferred_time text,
       policy_version text, accepted_at timestamptz, policy_text_snapshot text, channel text, appointment_id bigint);

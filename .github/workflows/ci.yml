@@ -29,6 +29,8 @@ jobs:
         run: npm ci
       - name: Prove seven-day WhatsApp scheduling reads and single-message date notes
         run: node --test tests/whatsapp-booking-choices.test.js tests/whatsapp-booking-sender.test.js
+      - name: Prove browser review timestamps and native-only retry scope
+        run: node --test tests/whatsapp-booking-browser.test.js tests/whatsapp-booking-native-review.test.js
       - name: Run focused maintenance framework tests
         run: npm run test:maintenance-framework
       - name: Run focused controlled release migration tests
@@ -365,6 +367,10 @@ jobs:
         env:
           TEST_BOOKING_POLICY_DATABASE_URL: postgres://postgres:synthetic-test-only@localhost:5432/package_proof
         run: node --test tests/booking-policy-acceptance-postgres.test.js
+      - name: Prove expired WhatsApp review and concurrent final requests in PostgreSQL
+        env:
+          TEST_CALENDAR_COUPLES_DATABASE_URL: postgres://postgres:synthetic-test-only@localhost:5432/package_proof
+        run: node --test tests/whatsapp-booking-final-submit.test.js
       - name: Prove isolated booking support, retries, rollback, access and retention in PostgreSQL
         env:
           TEST_BOOKING_INCIDENT_DATABASE_URL: postgres://postgres:synthetic-test-only@localhost:5432/package_proof

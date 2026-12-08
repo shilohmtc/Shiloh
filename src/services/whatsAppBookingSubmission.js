@@ -8,7 +8,7 @@ const {
 const { localDate, localTime } = require('./myShilohBooking');
 const { issueBookingAction, BOOKING_ACTION_TTL_SECONDS } = require('./whatsAppBookingActions');
 
-async function stageReviewedRequest(pool, { mobile, clientId, service, practitioner, startsAt }) {
+async function stageReviewedRequest(pool, { mobile, clientId, service, practitioner, startsAt, recoverExpiredReview }) {
   const db = await pool.connect();
   const slot = new Date(startsAt);
   const details = [
@@ -39,9 +39,46 @@ async function stageReviewedRequest(pool, { mobile, clientId, service, practitio
           SELECT 1 FROM client_contacts contact WHERE contact.normalized_value=$1::text
             AND lower(contact.contact_type) IN ('phone','telephone','mobile','whatsapp')
         )
-      ON CONFLICT (phone) DO NOTHING
+      ON CONFLICT (phone) DO UPDATE SET
+        service_text=EXCLUDED.service_text,
+        therapist_text=EXCLUDED.therapist_text,
+        preferred_date=EXCLUDED.preferred_date,
+        preferred_time=EXCLUDED.preferred_time,
+        service_verified=EXCLUDED.service_verified,
+        policy_version=EXCLUDED.policy_version,
+        policy_accepted_at=EXCLUDED.policy_accepted_at,
+        created_at=NOW(),
+        updated_at=NOW()
+      WHERE $9::boolean
+        AND booking_intents.status='policy_accepted'
+        AND booking_intents.policy_channel='whatsapp'
+        AND booking_intents.service_verified IS TRUE
+        AND GREATEST(booking_intents.policy_accepted_at,booking_intents.updated_at)
+            < NOW()-($8::int * INTERVAL '1 second')
+        AND (
+          SELECT COUNT(*)=1 AND COALESCE(BOOL_AND(
+            old.crm_v2_client_id IS NOT DISTINCT FROM $2::bigint
+            AND old.appointment_id IS NULL
+            AND EXISTS (
+              SELECT 1 FROM whatsapp_booking_deliveries delivery
+              WHERE delivery.delivery_key='booking-request-button:' || old.id::text
+                AND delivery.state='accepted'
+            )
+            AND old.channel='whatsapp'
+            AND old.policy_version=booking_intents.policy_version
+            AND old.service_text=booking_intents.service_text
+            AND old.therapist_text=booking_intents.therapist_text
+            AND old.preferred_date=booking_intents.preferred_date
+            AND old.preferred_time=booking_intents.preferred_time
+          ),false)
+          FROM (
+            SELECT p.* FROM booking_policy_acceptances p
+            WHERE p.phone=booking_intents.phone AND p.accepted_at=booking_intents.policy_accepted_at
+            FOR UPDATE
+          ) old
+        )
       RETURNING policy_accepted_at::text AS accepted_at`,
-      details,
+      [...details, BOOKING_ACTION_TTL_SECONDS, recoverExpiredReview],
     );
     if (!intent.rows.length) {
       const prior = await db.query(
@@ -93,7 +130,7 @@ function createWhatsAppBookingSubmission({
   stage = stageReviewedRequest,
 }) {
   if (!actionSecret) throw new TypeError('Booking action key required');
-  return async ({ token, session, reviewHash, policyAccepted }) => {
+  return async ({ token, session, reviewHash, policyAccepted, recoverExpiredReview = false }) => {
     if (policyAccepted !== true) return { status: 'terms_required' };
     const review = await continuation.resume(token, session);
     if (review?.status !== 'review' || review.reviewHash !== reviewHash)
@@ -106,6 +143,7 @@ function createWhatsAppBookingSubmission({
       service: review.service.name,
       practitioner: review.practitioner.name,
       startsAt: review.startsAt,
+      recoverExpiredReview: recoverExpiredReview === true,
     });
     if (!acceptance) return { status: 'request_in_progress' };
     const acceptanceId = acceptance.id;

@@ -122,7 +122,7 @@ function createWhatsAppBookingPilot({
       receiveNativeReview:
         nativeReview &&
         ((raw, signature, configuration) =>
-          nativeReview.receive(raw, signature, configuration, sender.deliverRequestButton)),
+          nativeReview.receive(raw, signature, configuration, sender.deliverRequestButton, sender.deliverBookingMenu)),
       ...sender,
     }),
     bookingBrowser: {
