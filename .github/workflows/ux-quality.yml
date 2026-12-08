@@ -137,6 +137,14 @@ jobs:
             echo 'Candidate baselines generated. Review the PNGs and commit only approved .png.b64.part* fixtures deliberately.'
             exit 1
           fi
+      - name: Upload synthetic Workspace notification diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: workspace-notification-diagnostics-review
+          path: artifacts/ux-playwright-results/**/notification-details-*.png
+          retention-days: 14
+
       - name: Capture final-source synthetic Workspace browser review
         env:
           EVIDENCE_EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}

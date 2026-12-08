@@ -93,3 +93,96 @@ for (const status of ['pending', 'missing', 'awaiting_client_confirmation']) {
     }
   });
 }
+
+
+for (const width of [390, 1440]) {
+  test('device notification details use the current alert or its transient click at ' + width, async ({ page }, info) => {
+    const { workspacePwaServiceWorkerScript } = require('../src/presentation/workspacePwa');
+    const { appRelease } = require('../src/presentation/appRelease');
+    let allowed = true;
+    await page.setViewportSize({ width, height: 900 });
+    await page.route('**/calendar/pwa/push/config', route => route.fulfill({ json: { allowed, configured: true } }));
+    await page.goto('/iframe.html?id=workspace-production-surfaces--compact-menu-notifications-on&viewMode=story');
+    const panel = page.locator('[data-workspace-notifications]');
+    await expect(panel).toBeVisible();
+    await page.evaluate(script => {
+      const handlers = {};
+      const container = new EventTarget();
+      const controller = {};
+      let current;
+      let posted;
+      let route;
+      const registration = {
+        scope: location.origin + '/calendar/',
+        getNotifications: async ({tag}) => current?.tag === tag ? [current] : [],
+        pushManager: { getSubscription: async () => ({ endpoint: 'https://example.invalid/device' }) },
+        showNotification: async (title, options) => { current = { ...options, close() { current = null; } }; },
+      };
+      function dispatch(data, source = controller) {
+        const event = new Event('message');
+        Object.assign(event, { data, origin: location.origin, source });
+        container.dispatchEvent(event);
+      }
+      Object.assign(container, { controller, getRegistration: async () => registration });
+      Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: container });
+      const fixture = {
+        location: { origin: location.origin },
+        addEventListener: (type, fn) => { handlers[type] = fn; },
+        registration,
+        clients: { openWindow: async path => {
+          route = path;
+          return { url: location.origin + path, postMessage(data) { posted = data; dispatch(data); } };
+        } },
+      };
+      const lookup = async url => {
+        if (url !== '/calendar/pwa/push/pending') throw Error('Unexpected request');
+        return Response.json({count:1,categories:['booking_request'],bookingRequestId:42,
+          bookingRequestPreview:'Example client requested Example treatment.'});
+      };
+      new Function('self', 'fetch', script)(fixture, lookup);
+      const run = async type => {
+        const tasks = [];
+        handlers[type]({ notification: current, waitUntil: task => tasks.push(task) });
+        await Promise.all(tasks);
+      };
+      window.deviceProof = {
+        wake: () => run('push'),
+        dismiss: () => current.close(),
+        spoof: () => dispatch({ type:'SHILOH_ALERT_OUTCOME', outcome:'timeout', workerVersion:'2.1.0-local' }, {}),
+        click: async () => { await run('notificationclick'); return { posted, route, dismissed: !current }; },
+      };
+    }, workspacePwaServiceWorkerScript());
+    await page.addScriptTag({ content: workspacePwaClientScript() });
+    const diagnostic = page.locator('.workspace-links [data-workspace-alert-diagnostic]');
+    const summary = diagnostic.getByText('Notification details on this device', { exact: true });
+    await summary.click();
+    await expect(diagnostic).toContainText('Notification details are unavailable.');
+    await summary.click();
+    await page.evaluate(() => window.deviceProof.wake());
+    await summary.click();
+    const expected = 'Detailed preview shown · Worker ' + appRelease();
+    await expect(diagnostic).toContainText(expected);
+    await expect(diagnostic).not.toContainText('Example client');
+    await page.screenshot({ path: info.outputPath('notification-details-' + width + '.png') });
+    await summary.click();
+    await page.evaluate(() => { window.deviceProof.dismiss(); window.deviceProof.spoof(); });
+    await summary.click();
+    await expect(diagnostic).toContainText('Notification details are unavailable.');
+    await summary.click();
+    await page.evaluate(() => window.deviceProof.wake());
+    expect(await page.evaluate(() => window.deviceProof.click())).toEqual({
+      route: '/calendar/workspace?bookingRequest=42#booking-request-42',
+      posted: { type:'SHILOH_ALERT_OUTCOME', outcome:'preview', workerVersion:appRelease() },
+      dismissed: true,
+    });
+    await summary.click();
+    await expect(diagnostic).toContainText(expected);
+    await page.evaluate(() => dispatchEvent(new Event('pagehide')));
+    await summary.click();
+    await expect(diagnostic).toContainText('Notification details are unavailable.');
+    allowed = false;
+    await page.evaluate(() => dispatchEvent(new Event('pageshow')));
+    await expect(panel).toBeHidden();
+    await expect(diagnostic).toBeHidden();
+  });
+}
