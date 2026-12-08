@@ -352,6 +352,13 @@ jobs:
           node-version: 24.14.1
           cache: npm
       - run: npm ci
+      - name: Rehearse the staff-only reply cap with concurrent PostgreSQL sessions
+        env:
+          PGPASSWORD: synthetic-test-only
+          TEST_STAFF_REPLY_CAP_DATABASE_URL: postgres://postgres:synthetic-test-only@localhost:5432/staff_reply_cap_proof
+        run: |
+          createdb --host=localhost --username=postgres staff_reply_cap_proof
+          node --test tests/whatsapp-staff-pilot-attempt-ceiling.test.js
       - name: Prove concurrent paid package booking limits in PostgreSQL
         env:
           TEST_PACKAGE_DATABASE_URL: postgres://postgres:synthetic-test-only@localhost:5432/package_proof

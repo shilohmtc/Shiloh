@@ -4,7 +4,7 @@ const { createHmac } = require('node:crypto');
 const { verifiedWhatsAppMessages } = require('./whatsAppBookingActions');
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 const STANDARD_MAX_ATTEMPTS = 20;
-const EXISTING_SLOT_MAX_ATTEMPTS = 23;
+const EXISTING_SLOT_CAPS = new Set([23, 90]);
 
 function createWhatsAppBookingPilotAdmission({
   db,
@@ -13,7 +13,7 @@ function createWhatsAppBookingPilotAdmission({
   maximumAttempts,
   clock = Date.now,
 }) {
-  const existingSlotOnly = maximumAttempts === EXISTING_SLOT_MAX_ATTEMPTS;
+  const existingSlotOnly = EXISTING_SLOT_CAPS.has(maximumAttempts);
   if (
     !db?.query ||
     typeof recipient !== 'string' ||
