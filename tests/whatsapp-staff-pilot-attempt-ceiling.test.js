@@ -110,3 +110,65 @@ test('23 cannot claim a new slot, normal caps work, and invalid or disabled conf
   assert.equal((await fallback.authorizeDelivery({ recipient: mobile })).allowed, false);
   assert.equal((await pg.query('SELECT reserved_attempts FROM whatsapp_booking_pilot_admission')).rows[0].reserved_attempts, 20);
 });
+
+const proofUrl = process.env.TEST_STAFF_REPLY_CAP_DATABASE_URL;
+
+test('206 preserves the occupied slot and historical ledger across the 23 to 90 cutover', { skip: !proofUrl }, async t => {
+  const url = new URL(proofUrl);
+  assert.equal(url.hostname, 'localhost');
+  assert.equal(url.pathname, '/staff_reply_cap_proof');
+  const { Pool } = require('pg');
+  const db = new Pool({ connectionString: proofUrl, max: 8 });
+  t.after(() => db.end());
+
+  const nextFile = '206_whatsapp_booking_existing_staff_slot_ceiling.sql';
+  await db.query(readMigration('203_whatsapp_booking_deliveries.sql'));
+  await db.query(readMigration(releaseFile));
+  await db.query('CREATE TABLE schema_migrations (filename TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ DEFAULT NOW())');
+  const inventory = await migrations.getMigrationStatus({ db });
+  for (const { filename, checksum } of inventory) {
+    if (filename !== nextFile) {
+      await db.query('INSERT INTO schema_migrations(filename,checksum) VALUES ($1,$2)', [filename, checksum]);
+    }
+  }
+  const priorLedger = () => db.query('SELECT * FROM schema_migrations WHERE filename <> $1 ORDER BY filename', [nextFile]);
+  const historical = (await priorLedger()).rows;
+  const staff = admission(db, 90);
+  assert.equal(await staff.recordInbound(...inbound(mobile)), false);
+  for (const invalid of [24, 89, 91, '90', 90.5]) assert.throws(() => admission(db, invalid), TypeError);
+  await db.query('INSERT INTO whatsapp_booking_pilot_admission VALUES (1,$1,$2,19)', [digest(mobile), new Date(now - 1000)]);
+  const slot = async () => (await db.query('SELECT * FROM whatsapp_booking_pilot_admission')).rows[0];
+  const before = await slot();
+  const controlled = () => runControlledReleaseMigration({ requestedFilename: nextFile, migrationService: {
+    verifyMigrationState: () => migrations.verifyMigrationState({ db }),
+    getMigrationStatus: () => migrations.getMigrationStatus({ db }),
+    applyMigrationFile: name => migrations.applyMigrationFile(name, { db }),
+  } });
+  assert.equal((await controlled()).action, 'applied');
+  assert.deepEqual(await slot(), before);
+  assert.deepEqual((await priorLedger()).rows, historical);
+  assert.deepEqual(await staff.authorizeDelivery({ recipient: mobile }), { allowed: false });
+  assert.equal(await admission(db, 90, other).recordInbound(...inbound(other)), false);
+  assert.equal(await staff.recordInbound(...inbound(other)), false);
+  assert.deepEqual(await staff.authorizeDelivery({ recipient: other }), { allowed: false });
+  assert.deepEqual(await slot(), before);
+
+  const previousCap = admission(db, 23);
+  assert.equal(await previousCap.recordInbound(...inbound(mobile)), true);
+  const reserve = (pilot, count) => Promise.all(Array.from({ length: count }, () =>
+    pilot.authorizeDelivery({ recipient: mobile })));
+  assert.equal((await reserve(previousCap, 8)).filter(reply => reply.allowed).length, 4);
+  assert.equal((await slot()).reserved_attempts, 23);
+  assert.equal((await reserve(staff, 80)).filter(reply => reply.allowed).length, 67);
+  const exhausted = await slot();
+  assert.equal(exhausted.reserved_attempts, 90);
+  assert.equal(exhausted.recipient_hash, before.recipient_hash);
+  await assert.rejects(db.query('UPDATE whatsapp_booking_pilot_admission SET reserved_attempts=91'), { code: '23514' });
+
+  // Returning to cap 23 on the same ledger leaves cumulative reservations intact.
+  assert.deepEqual(await previousCap.authorizeDelivery({ recipient: mobile }), { allowed: false });
+  assert.equal((await controlled()).action, 'already_applied');
+  assert.equal((await migrations.verifyMigrationState({ db })).ledgerRows, inventory.length);
+  assert.deepEqual(await slot(), exhausted);
+  assert.deepEqual((await priorLedger()).rows, historical);
+});
