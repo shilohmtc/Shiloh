@@ -31,7 +31,7 @@ function sendMutationError(res, error, requestId) {
 function createWorkspaceClientMutationRouter({
   env = process.env,
   sessionService,
-  service = createWorkspaceClientMutationService({ db: pool }),
+  service = createWorkspaceClientMutationService({ db: pool, env }),
 } = {}) {
   if (!sessionService) throw new Error('Workspace client mutations require staff browser sessions');
   const router = express.Router();
@@ -66,6 +66,16 @@ function createWorkspaceClientMutationRouter({
     try {
       const body = strictBody(req.body, ['requestId', 'expectedRevision', 'confirmation']);
       const result = await service.deleteClient({ adminId: req.staffBrowserSession.adminId, clientId: req.params.id, ...body });
+      return res.status(200).json(result);
+    } catch (error) {
+      return sendMutationError(res, error, req.id) || next(error);
+    }
+  });
+
+  router.post('/:id/reset-staff-pilot-profile', ...mutationChain, async (req, res, next) => {
+    try {
+      const body = strictBody(req.body, ['requestId', 'expectedRevision', 'confirmation']);
+      const result = await service.resetStaffPilotProfile({ adminId: req.staffBrowserSession.adminId, clientId: req.params.id, ...body });
       return res.status(200).json(result);
     } catch (error) {
       return sendMutationError(res, error, req.id) || next(error);

@@ -49,3 +49,53 @@ for (const [name,width,height] of [['phone',390,844],['desktop',1280,900]]) {
     await expect(page.getByRole('heading',{name:'Clients'})).toBeVisible();
   });
 }
+
+for (const [name,width] of [['phone',390],['desktop',1440]]) {
+  test(`staff pilot profile checks and confirmation on ${name}`, async ({page},testInfo) => {
+    const { injectClientDetailManagement } = require('../src/presentation/workspaceClientsManageUx');
+    const { renderClientDetailPageWithCommunications } = require('../src/presentation/workspaceCommunicationEvidenceUx');
+    const model = {
+      authority:{businessRole:'owner',deleteAllowed:true,clientScope:{kind:'clinic'}},
+      manageAllowed:true,client:{id:912,name:'Fictional Staff Tester',status:'active',revision:'a'.repeat(64)},
+      appointments:[],policyAcceptances:[],communications:[],
+    };
+    await page.setViewportSize({width,height:900});
+    let calls = 0;
+    await page.route('**/calendar/clients/912', route => route.fulfill({
+      contentType:'text/html',body:injectClientDetailManagement(renderClientDetailPageWithCommunications(model),model),
+    }));
+    await page.route('**/calendar/staff-auth/csrf',route=>route.fulfill({json:{csrfToken:'fixture'}}));
+    await page.route('**/calendar/clients/912/reset-staff-pilot-profile',route=>{
+      const body = route.request().postDataJSON();
+      expect(body.confirmation).toBe('DELETE PILOT PROFILE #912');
+      expect(body.expectedRevision).toBe(model.client.revision);
+      expect(route.request().headers()['x-shiloh-csrf-token']).toBe('fixture');
+      calls++;
+      return route.fulfill({status:409,json:{error:'This test profile has a terms acceptance.'}});
+    });
+    const open = async () => {
+      await page.goto('http://localhost:6006/calendar/clients/912');
+      await page.addScriptTag({content:workspaceClientsManageClientScript()});
+    };
+    model.staffPilotCard = {eligible:false,reason:'This test profile has an unfinished booking draft and a terms acceptance.'};
+    await open();
+    const button = page.getByRole('button',{name:'Delete test profile',exact:true});
+    await expect(button).toBeDisabled();
+    await expect(page.locator('#pilot-delete-reason')).toBeVisible();
+    await button.scrollIntoViewIfNeeded();
+    await page.screenshot({path:testInfo.outputPath('blocked-'+name+'.png')});
+    model.staffPilotCard = {eligible:true};
+    await open();
+    await button.click();
+    const dialog = page.getByRole('dialog',{name:'Delete test profile #912?'});
+    await expect(dialog.getByRole('button',{name:'Keep profile'})).toBeFocused();
+    await page.screenshot({path:testInfo.outputPath('confirm-'+name+'.png')});
+    await dialog.getByRole('button',{name:'Keep profile'}).click();
+    expect(calls).toBe(0);
+    await button.click();
+    await dialog.getByRole('button',{name:'Delete test profile #912',exact:true}).click();
+    await expect(page.locator('[data-client-operation-status]')).toContainText('terms acceptance');
+    expect(calls).toBe(1);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  });
+}

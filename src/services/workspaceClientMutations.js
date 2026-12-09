@@ -1,7 +1,8 @@
 const { isOrganiserContactGuest } = require('./crmV2GuestProfile');
 const crypto = require('crypto');
 const { WorkspaceClientMutationError } = require('./workspaceClientMutationError');
-const { deleteUnlinkedClient, retainedMessage } = require('./workspaceClientDeletion');
+const { requireUnlinkedClient, deleteUnlinkedClient, retainedMessage } = require('./workspaceClientDeletion');
+const { pilotIdentity, configuredStaffPilotReset, requireCleanStaffPilotProfile } = require('./workspaceStaffPilotProfileReset');
 const { pool } = require('../db/pool');
 const { PostgresCrmV2ClientRepository } = require('../repositories/crmV2ClientRepository');
 const {
@@ -109,7 +110,7 @@ function normalizeError(error, operation) {
   return error;
 }
 
-function createWorkspaceClientMutationService({ db = pool } = {}) {
+function createWorkspaceClientMutationService({ db = pool, env = process.env } = {}) {
   if (!db || typeof db.query !== 'function') throw new Error('Workspace client mutations database is required');
   async function principalRows(adminId, queryable = db, { lock = false } = {}) {
     const id = positiveId(adminId); if (!id) return [];
@@ -198,7 +199,7 @@ function createWorkspaceClientMutationService({ db = pool } = {}) {
   async function audit(client, operator, eventType, metadata) {
     await client.query(`INSERT INTO staff_auth_security_events(event_type,operator_admin_id,subject_admin_id,auth_method,reason,request_fingerprint_hash,metadata) VALUES($1,$2,NULL,NULL,NULL,NULL,$3::jsonb)`, [eventType, operator.operatorAdminId, JSON.stringify(metadata)]);
   }
-  async function inTransaction({ adminId, requestId: rawRequestId, operation, fingerprintPayload, execute }) {
+  async function inTransaction({ adminId, requestId: rawRequestId, operation, fingerprintPayload, execute, staffPilotReset = false }) {
     if (typeof db.connect !== 'function') throw new Error('Workspace client mutations require a transactional database.');
     const requestId = requireRequestId(rawRequestId); const fingerprint = mutationFingerprint(operation, fingerprintPayload); const client = await db.connect();
     try {
@@ -206,7 +207,14 @@ function createWorkspaceClientMutationService({ db = pool } = {}) {
       // READ COMMITTED snapshots see references committed before that lock.
       // The parent lock prevents new FK references until commit.
       await client.query(operation === 'delete' ? 'BEGIN ISOLATION LEVEL READ COMMITTED' : 'BEGIN ISOLATION LEVEL SERIALIZABLE');
+      if (staffPilotReset) {
+        await client.query("SET LOCAL lock_timeout='1500ms'");
+        await client.query("SET LOCAL statement_timeout='3000ms'");
+      }
       const operator = await requireManageAccess(adminId, client, { lock: operation === 'delete' });
+      if (staffPilotReset && operator.businessRole !== 'owner') {
+        throw new WorkspaceClientMutationError('WORKSPACE_STAFF_PILOT_RESET_FORBIDDEN', 'The staff pilot reset requires the clinic owner.', 403);
+      }
       if (operation === 'delete' && operator.deleteAllowed !== true) throw new WorkspaceClientMutationError('WORKSPACE_CLIENT_DELETE_FORBIDDEN', 'Only authorized clinic staff with permanent-deletion permission can delete a client profile.', 403);
       if (operation === 'delete' && operator.linkedStaffId) {
         const staff = await client.query("SELECT id FROM staff WHERE id=$1 AND status='active' FOR SHARE", [operator.linkedStaffId]);
@@ -230,7 +238,20 @@ function createWorkspaceClientMutationService({ db = pool } = {}) {
         result,
       });
       await client.query('COMMIT'); return { ...result, replayed: false };
-    } catch (error) { try { await client.query('ROLLBACK'); } catch (_) {} if (operation === 'delete' && error?.code === '23503') throw new WorkspaceClientMutationError('WORKSPACE_CLIENT_DELETE_LINKED', retainedMessage, 409); throw normalizeError(error, operation); } finally { client.release(); }
+    } catch (error) {
+      try { await client.query('ROLLBACK'); } catch (_) {}
+      if (operation === 'delete' && error?.code === '23503') {
+        throw new WorkspaceClientMutationError('WORKSPACE_CLIENT_DELETE_LINKED', retainedMessage, 409);
+      }
+      if (staffPilotReset && ['42P01', '42703', '55P03', '57014'].includes(error?.code)) {
+        throw new WorkspaceClientMutationError(
+          'WORKSPACE_STAFF_PILOT_RESET_CHECK_UNAVAILABLE',
+          'The staff pilot profile could not be checked safely. No records were deleted.',
+          409,
+        );
+      }
+      throw normalizeError(error, operation);
+    } finally { client.release(); }
   }
   async function createClient({ adminId, requestId, name, mobile } = {}) {
     return inTransaction({
@@ -318,13 +339,74 @@ function createWorkspaceClientMutationService({ db = pool } = {}) {
       const relationship = await requireRelationship(client, id, operator.clientScope, { forUpdate: true });
       const current = await repository.getClientById(id, { forUpdate: true });
       if (!current) throw new WorkspaceClientMutationError('WORKSPACE_CLIENT_NOT_FOUND', 'Client was not found.', 404);
+      if (pilotIdentity(env)?.mobile === current.normalized_mobile) {
+        throw new WorkspaceClientMutationError('WORKSPACE_STAFF_PILOT_RESET_REQUIRED', 'Use the owner-only test profile action for this profile.', 409);
+      }
       const revision = clientRelationshipRevision(current, relationship.status);
       if (revision !== expected) throw new WorkspaceClientMutationError('WORKSPACE_CLIENT_STALE_REVISION', 'This client changed. Reload Clients before retrying.', 409);
       await deleteUnlinkedClient({ client, clientId: id, relationshipId: relationship.id, mobile: current.normalized_mobile });
       return { status: 'deleted', clientId: id, beforeRevision: revision, revision, auditChanges: { hardDelete: true, profileDeleted: true, retainedHistoryDeleted: false } };
     } });
   }
-  return { resolveManageAccess, requireManageAccess, createClient, updateClient, archiveClient, deleteClient, relationshipRow };
+  async function staffPilotCard({ adminId, profile }) {
+    const identity = pilotIdentity(env);
+    if (!identity || profile.normalized_mobile !== identity.mobile) return null;
+    const id = positiveId(profile.id);
+    if (!id) return null;
+    const c = await db.connect();
+    try {
+      await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      await c.query("SET LOCAL statement_timeout='2500ms'");
+      const operator = await requireManageAccess(adminId, c);
+      if (operator.businessRole !== 'owner' || !operator.deleteAllowed) return null;
+      const relationship = await requireRelationship(c, id, operator.clientScope);
+      const current = await new PostgresCrmV2ClientRepository(c).getClientById(id);
+      if (!current || current.normalized_mobile !== identity.mobile) return null;
+      if (relationship.status !== 'active') return { eligible:false, reason:'This clinic relationship is inactive.' };
+      await requireCleanStaffPilotProfile(c, { ...identity, clientId:id }, current, { locking:false });
+      await requireUnlinkedClient({ client:c, clientId:id, relationshipId:relationship.id, mobile:identity.mobile, lockDraft:false });
+      return configuredStaffPilotReset(env)?.clientId === id ? { eligible:true } :
+        { eligible:false, reason:'Deletion is not enabled for this test profile.' };
+    } catch (error) {
+      if (error.httpStatus === 403 || error.httpStatus === 404) return null;
+      return { eligible:false, reason:error.httpStatus === 409 ? error.message : 'Eligibility could not be verified.' };
+    } finally {
+      try { await c.query('ROLLBACK'); } finally { c.release(); }
+    }
+  }
+
+  async function resetStaffPilotProfile({ adminId, clientId, expectedRevision, requestId, confirmation } = {}) {
+    const target = configuredStaffPilotReset(env);
+    if (!target || String(clientId) !== String(target.clientId)) {
+      throw new WorkspaceClientMutationError('WORKSPACE_STAFF_PILOT_RESET_UNAVAILABLE', 'The staff pilot reset is unavailable for this profile.', 404);
+    }
+    if (confirmation !== `DELETE PILOT PROFILE #${target.clientId}`) {
+      throw new WorkspaceClientMutationError('WORKSPACE_CLIENT_DELETE_CONFIRMATION', 'Confirm the exact staff pilot profile before continuing.', 400);
+    }
+    const expected = requireExpectedRevision(expectedRevision);
+    const id = target.clientId;
+    return inTransaction({
+      adminId, requestId, operation: 'delete', staffPilotReset: true,
+      fingerprintPayload: { clientId: id, expectedRevision: expected, confirmation, staffPilotReset: true },
+      execute: async ({ client, repository, operator }) => {
+        await repository.lockNormalizedMobile(target.mobile);
+        const relationship = await requireRelationship(client, id, operator.clientScope, { forUpdate: true });
+        const current = await repository.getClientById(id, { forUpdate: true });
+        if (!current) throw new WorkspaceClientMutationError('WORKSPACE_CLIENT_NOT_FOUND', 'Client was not found.', 404);
+        const revision = clientRelationshipRevision(current, relationship.status);
+        if (relationship.status !== 'active' || revision !== expected) {
+          throw new WorkspaceClientMutationError('WORKSPACE_CLIENT_STALE_REVISION', 'This client changed. Reload Clients before retrying.', 409);
+        }
+        await requireCleanStaffPilotProfile(client, target, current);
+        await deleteUnlinkedClient({ client, clientId: id, relationshipId: relationship.id, mobile: target.mobile });
+        return {
+          status: 'deleted', clientId: id, beforeRevision: revision, revision,
+          auditChanges: { hardDelete: true, staffPilotReset: true, retainedHistoryDeleted: false },
+        };
+      },
+    });
+  }
+  return { resolveManageAccess, requireManageAccess, createClient, updateClient, archiveClient, deleteClient, staffPilotCard, resetStaffPilotProfile, relationshipRow };
 }
 
 const service = createWorkspaceClientMutationService();
