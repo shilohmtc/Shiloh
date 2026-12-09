@@ -102,6 +102,7 @@ function createWorkspaceClientDetailHandler({
   renderPage = renderClientDetailPageWithCommunications,
   renderUnavailable = renderClientsUnavailablePage,
   injectManagement = injectClientDetailManagement,
+  mutationService = workspaceClientMutations,
   staffAccessPath = '/calendar/staff',
   creditService = createClientTreatmentCreditService(),
 } = {}) {
@@ -137,6 +138,9 @@ function createWorkspaceClientDetailHandler({
           if (!Number.isFinite(Number(credit.balance))) { credit = null; creditUnavailable = true; }
         } catch (error) { if (error.httpStatus !== 403) creditUnavailable = true; }
       } catch (_error) { /* No balance or action without explicit credit authority. */ }
+      if (model.manageAllowed && model.authority?.businessRole === 'owner' && model.authority.deleteAllowed) {
+        model.staffPilotCard = await mutationService.staffPilotCard({adminId:req.staffBrowserSession.adminId, profile:model.client});
+      }
       const html = injectClientConsultationHistory(renderPage(model, pageOptions(req, staffAccessPath, { notificationActionAllowed })), model);
       return res.status(200).type('html').send(injectClientCreditSummary(injectManagement(html, model), { clientId: model.client.id, credit, unavailable: creditUnavailable }));
     } catch (error) {
