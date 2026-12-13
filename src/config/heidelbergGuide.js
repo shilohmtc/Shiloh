@@ -2,12 +2,7 @@
 
 const GUIDE_SOURCE = 'Shiloh Heidelberg visitor guide, source-checked 2026-09-16';
 
-const SHILOH_PUBLIC_LOCATION = Object.freeze({
-  streetAddress: '37 Jacobs Street',
-  locality: 'Heidelberg',
-  region: 'Gauteng',
-  country: 'South Africa',
-});
+const { CLINIC_RELOCATION } = require('./clinicRelocation');
 
 const SHILOH_TOWN_CENTRE_NEIGHBOURS = Object.freeze([
   'Grill King Family Restaurant',
@@ -21,11 +16,11 @@ const SHILOH_TOWN_CENTRE_NEIGHBOURS = Object.freeze([
 ]);
 
 const HEIDELBERG_GUIDE_CONTENT = [
-  `Shiloh is at ${SHILOH_PUBLIC_LOCATION.streetAddress}, ${SHILOH_PUBLIC_LOCATION.locality}, ${SHILOH_PUBLIC_LOCATION.region}, ${SHILOH_PUBLIC_LOCATION.country}.`,
+  CLINIC_RELOCATION.notice,
+  'There is no confirmed reopening date. Give no directions to either clinic address and refer clients to Reception on ' + CLINIC_RELOCATION.receptionPhone + '.',
   '',
-  'SHILOH IN HEIDELBERG TOWN CENTRE',
-  '- Shiloh is situated in the heart of Heidelberg’s newly renovated town centre.',
-  `- Nearby independent businesses include ${SHILOH_TOWN_CENTRE_NEIGHBOURS.join(', ')}.`,
+  'HEIDELBERG TOWN CENTRE',
+  `- Independent businesses in the town centre include ${SHILOH_TOWN_CENTRE_NEIGHBOURS.join(', ')}.`,
   '- Neighbouring businesses are independent from Shiloh. Their details may change and should be confirmed directly.',
   '',
   'PLACES OF INTEREST',
@@ -48,7 +43,12 @@ const HEIDELBERG_GUIDE_CONTENT = [
 ].join('\n');
 
 const LOCAL_GUIDE_PATTERN = /\b(?:heidelberg|suikerbosrand|heritage museum|places? of interest|things to do|attractions?|guesthouses?|guest houses?|accommodation|where to stay|nearby|visitor|travel|tourism|weekend away)\b/i;
-const SHILOH_LOCATION_PATTERN = /\b(?:where|address|located|location|directions?|find)\b.*\b(?:shiloh|clinic|you)\b|\b(?:shiloh|clinic)\b.*\b(?:where|address|located|location|directions?|find)\b/i;
+const SHILOH_LOCATION_PATTERN = /\b(?:where\s+is\s+(?:shiloh|(?:the|your) clinic)|where\s+are\s+you\s+(?:located|based)|(?:shiloh(?:['’]s)?|(?:the|your) clinic(?:['’]s)?|your|appointment)\s+(?:address|location)|(?:address|location|directions)\s+(?:of|for|to)\s+(?:shiloh|(?:the|your) clinic|you)|(?:where\s+can\s+i\s+find|how\s+do\s+i\s+get\s+to)\s+(?:shiloh|(?:the|your) clinic|you))\b|^(?:address|location|directions|where are you)[?.!\s]*$/i;
+
+function getClinicLocationReply(message = '') {
+  if (!SHILOH_LOCATION_PATTERN.test(String(message).trim())) return null;
+  return `${CLINIC_RELOCATION.title} ${CLINIC_RELOCATION.notice} For help, call or WhatsApp Reception on ${CLINIC_RELOCATION.receptionPhone}.`;
+}
 
 function isHeidelbergGuideQuery(message = '') {
   const text = String(message || '');
@@ -63,9 +63,8 @@ function getHeidelbergGuideKnowledge(message = '') {
 function buildHeidelbergGuideReply(message = '') {
   const text = String(message || '');
   if (!isHeidelbergGuideQuery(text)) return null;
-  if (/\b(?:where|address|located|location|directions?|find)\b/i.test(text) && /\b(?:shiloh|clinic|you)\b/i.test(text)) {
-    return 'Shiloh is at 37 Jacobs Street, Heidelberg, Gauteng. For an appointment, I can help you choose a service and check the booking journey.';
-  }
+  const locationReply = getClinicLocationReply(text);
+  if (locationReply) return locationReply;
   if (/\b(?:guesthouses?|guest houses?|accommodation|where to stay|stay|sleep|hotels?|b&b|bed and breakfasts?)\b/i.test(text)) {
     return [
       'For a stay in or around Heidelberg, these are useful starting points:',
@@ -83,7 +82,7 @@ function buildHeidelbergGuideReply(message = '') {
       '• Heidelberg Heritage Museum — railway heritage, local history and heritage experiences.',
       '• Heidelberg town heritage — historic buildings and local stories.',
       '',
-      'Check current access, opening times and tour arrangements before travelling. I can also suggest nearby accommodation or help you book a Shiloh treatment during your visit.',
+      'Check current access, opening times and tour arrangements before travelling. I can also suggest nearby accommodation.',
     ].join('\n');
   }
   return null;
@@ -91,7 +90,7 @@ function buildHeidelbergGuideReply(message = '') {
 
 module.exports = {
   GUIDE_SOURCE,
-  SHILOH_PUBLIC_LOCATION,
+  getClinicLocationReply,
   SHILOH_TOWN_CENTRE_NEIGHBOURS,
   HEIDELBERG_GUIDE_CONTENT,
   isHeidelbergGuideQuery,

@@ -1,6 +1,7 @@
 'use strict';
 
 const { clearSession } = require('./memory');
+const { getClinicLocationReply } = require('../config/heidelbergGuide');
 const clientContext = require('./myShilohClientContext');
 const { createMyShilohReadTools } = require('./myShilohReadTools');
 const { createMyShilohActionTools } = require('./myShilohActionTools');
@@ -129,6 +130,10 @@ function createMyShilohAssistantService({
       );
     }
 
+    const contextVersion = String(context.version || 'my_shiloh_client_context_v1');
+    const locationReply = getClinicLocationReply(cleanMessage);
+    if (locationReply) return { reply: locationReply, contextVersion, action: null };
+
     // Resolve explicit last-visit requests deterministically under the same
     // history authority. Keep the server-derived review in conversation context.
     let repeatVisitReview = null;
@@ -202,7 +207,7 @@ function createMyShilohAssistantService({
 
     return {
       reply: safeReply,
-      contextVersion: String(context.version || 'my_shiloh_client_context_v1'),
+      contextVersion,
       action: preparedAction,
     };
   }

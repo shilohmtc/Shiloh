@@ -53,5 +53,8 @@ test('public handoff QR contains only the validated public link; previous treatm
   assert.doesNotMatch(guest, /data-previous-treatment>|client=55/);
   const signedIn = renderMyShilohPage({ client: { id: 55, firstName: 'Synthetic' }, catalogue, selectedServiceId: '101' });
   assert.match(signedIn, /data-previous-treatment>Book a previous treatment/);
-  assert.match(signedIn, /data-clinic-directions="https:\/\/www.google.com\/maps\/dir\/\?api=1&amp;destination=37%20Jacobs%20Street/);
+  assert.match(signedIn, /data-clinic-relocation/);
+  assert.match(signedIn, /closed our clinic at 37 Jacobs Street/);
+  assert.match(signedIn, /plan to reopen at 68 Du Preez Street/);
+  assert.doesNotMatch(signedIn, /data-clinic-directions|maps\/dir/);
 });

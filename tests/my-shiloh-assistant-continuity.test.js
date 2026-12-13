@@ -16,6 +16,18 @@ const log={info(){},warn(){},error(){}};
 const service='Synthetic treatment',practitioner='Synthetic practitioner',date='2026-11-03';
 function canonicalSlots(){return Array.from({length:32},(_,index)=>({starts_at:new Date(Date.UTC(2026,10,3,6,index*15)),ends_at:new Date(Date.UTC(2026,10,3,7,index*15)),staff_name:practitioner}));}
 
+test('signed-in clinic location requests use the closure answer without model or booking calls', async () => {
+ const assistant=createMyShilohAssistantService({
+   ai:async()=>assert.fail('Unexpected model call'),
+   contextService:{getContext:async()=>({client:{id:55,name:'Synthetic'}}),loadNextAppointment:async()=>assert.fail('Unexpected appointment lookup')},
+ });
+ const location=await assistant.reply({sessionId:1,crmV2ClientId:55,message:'What is your address?'});
+ assert.match(location.reply,/closed our clinic at 37 Jacobs Street/);
+ assert.match(location.reply,/plan to reopen at 68 Du Preez Street/);
+ assert.match(location.reply,/Reception on 066 239 9138/);
+ assert.equal(location.action,null);
+});
+
 test('later alternatives beyond first eight remain canonical, validated and clinic-local across year boundary',async()=>{
  let calls=0;
  const tools=createMyShilohReadTools({contextService:{loadNextAppointment:async()=>null},availability:async()=>{calls++;return {status:'available',slots:canonicalSlots()};}});
