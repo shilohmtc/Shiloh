@@ -10,7 +10,7 @@ test('public booking page builds an official WhatsApp booking intent', () => {
 
 test('public booking page is a real landing page and does not auto-redirect to WhatsApp', () => {
   const html = renderBookingPage('27662399138');
-  assert.match(html, /<title>Book with Shiloh/);
+  assert.match(html, /<title>Book \| Shiloh Massage Therapy Clinic<\/title>/);
   assert.match(html, /Your appointment starts with Shiloh/);
   assert.match(html, /href="\/my-shiloh\/book"[^>]*>Install or open My Shiloh to book/);
   assert.match(html, /sign in with a WhatsApp code or a saved passkey/);

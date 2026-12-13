@@ -68,7 +68,7 @@ test('canonical service ID carries the public selection into My Shiloh booking',
   const selectedUrl = html.match(/class="cta" href="([^"]+)"/)?.[1];
   assert.ok(selectedUrl);
   assert.equal(selectedUrl, '/my-shiloh/book?service=42');
-  assert.doesNotMatch(html, /\btherapy\b/i);
+  assert.doesNotMatch(html.replaceAll('Shiloh Massage Therapy Clinic', ''), /\btherapy\b/i);
 });
 
 test('unknown or unsafe service IDs never create a selected booking state', () => {
