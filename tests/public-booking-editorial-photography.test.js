@@ -17,7 +17,7 @@ test('booking page keeps its service catalogue without the repeated Inside Shilo
   assert.equal(artwork.length, 0);
   assert.doesNotMatch(html, /Inside Shiloh/);
   assert.doesNotMatch(html, /Personal care\. Thoughtful touch\./);
-  assert.match(html, /Shiloh Massage &amp; Aesthetic Clinic/);
+  assert.match(html, /Shiloh Massage Therapy Clinic/);
   assert.doesNotMatch(html, /Clinical care\. Personal touch\. Beautifully you\./);
   assert.doesNotMatch(html, /inside-shiloh-signature\.png/);
   assert.doesNotMatch(html, /clinic-collage-bg\.jpg/);

@@ -1,16 +1,17 @@
 const base = require('./publicBookingPage');
 const { PUBLIC_SITE_ORIGIN } = require('../config/publicOrigins');
-const { PUBLIC_CHROME_CSS, renderSiteHeader, renderSiteFooter } = require('./publicSiteChrome');
+const { PUBLIC_CHROME_CSS, renderSiteHeader, renderClinicMoveNotice, renderSiteFooter } = require('./publicSiteChrome');
 
 function renderBookingPage(number, catalogue = [], selectedServiceId = '', options = {}) {
   let html = base.renderBookingPage(number, catalogue, selectedServiceId, options);
   const canonical = `${PUBLIC_SITE_ORIGIN}/book`;
+  const title = html.match(/<title>([^<]*)<\/title>/)[1];
   const description = html.match(/<meta name="description" content="([^"]*)">/)[1];
-  html = html.replace('</head>', `<link rel="canonical" href="${canonical}"><meta property="og:type" content="website"><meta property="og:title" content="Book with Shiloh | Massage &amp; Aesthetic Clinic"><meta property="og:description" content="${description}"><meta property="og:url" content="${canonical}"><meta property="og:image" content="${PUBLIC_SITE_ORIGIN}/assets/brand/shiloh-logo-full.jpg"></head>`);
+  html = html.replace('</head>', `<link rel="canonical" href="${canonical}"><meta property="og:type" content="website"><meta property="og:title" content="${title}"><meta property="og:description" content="${description}"><meta property="og:url" content="${canonical}"><meta property="og:image" content="${PUBLIC_SITE_ORIGIN}/assets/brand/shiloh-logo-full.jpg"></head>`);
 
-  html = html.replace('<body>', `<body>${renderSiteHeader('/book')}`);
+  html = html.replace('<body>', `<body>${renderSiteHeader('/book')}${renderClinicMoveNotice()}`);
   html = html.replace('<main>', '<main id="main-content">');
-  html = html.replace(/<footer class="footer">[\s\S]*?<\/footer>/, renderSiteFooter());
+  html = html.replace(/<footer class="footer">[\s\S]*?<\/footer>/, renderSiteFooter('/book'));
 
   const oldGallery = /<section class="clinic-gallery"[\s\S]*?<\/section>/;
   html = html.replace(oldGallery, '');

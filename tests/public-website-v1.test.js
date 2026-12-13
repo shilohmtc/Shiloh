@@ -78,7 +78,7 @@ test('Home discovers live categories while Services preserves canonical service 
   const services = renderTreatments(catalogue);
 
   assert.match(home, /data-public-service-discovery/);
-  assert.match(home, /welcome drink on arrival.*coffee bar.*variety of teas/);
+  assert.match(home, /Discover independent food, coffee and local businesses/);
   assert.match(home, /data-public-service-category="Massage"/);
   assert.match(home, /data-public-service-category="Pedicures &amp; Foot Care"/);
   assert.match(home, /Deep Tissue Massage/);
@@ -161,13 +161,12 @@ test('home offers a plain Google Maps review link without ratings or a live feed
   assert.doesNotMatch(html, /Stale review|4\.9|review-card|data-reviews-rail|Loading recent|fetch\('\/reviews\/google'/);
 });
 
-test('home and Contact share the approved Heidelberg town-centre story', () => {
+test('home and Contact list the approved Heidelberg town-centre businesses', () => {
   const home = renderHome(catalogue);
   const contact = renderContact();
 
   assert.match(home, /data-public-visit-shiloh/);
-  assert.match(home, /Come experience the new heart of Heidelberg/);
-  assert.match(home, /Great neighbours make life more beautiful|Businesses near Shiloh/);
+  assert.match(home, /Explore the heart of Heidelberg/);
   assert.match(contact, /data-public-town-centre/);
   assert.match(contact, /Great neighbours make life more beautiful/);
   for (const html of [home, contact]) assert.doesNotMatch(html, /Visit Heidelberg|href="\/visit"/);
@@ -183,13 +182,46 @@ test('home and Contact share the approved Heidelberg town-centre story', () => {
   }
 });
 
+test('home, booking and contact show the clinic move before their main calls to action', () => {
+  for (const [html, hero] of [[renderHome(catalogue), 'Feel cared for'], [renderContact(), 'Call or WhatsApp'], [renderBookingPage('27836835433', catalogue), 'Your appointment starts']]) {
+    assert.equal((html.match(/id="clinic-move"/g) || []).length, 1);
+    const notice = html.match(/<section id="clinic-move"[\s\S]*?<\/section>/)[0];
+    assert.match(notice, /aria-labelledby="clinic-move-title"/);
+    assert.match(notice, /Shiloh is moving!/);
+    assert.match(notice, /closed our clinic at 37 Jacobs Street and plan to reopen at 68 Du Preez Street, Heidelberg, in mid to late January 2027/);
+    assert.match(notice, /share the confirmed opening date here/);
+    assert.doesNotMatch(notice, /<a\b/);
+    assert.ok(html.indexOf(notice) < html.indexOf(hero));
+    assert.doesNotMatch(html.replace(notice, ''), /37 Jacobs Street|Plan your visit|Contact &amp; directions/);
+  }
+  for (const html of [renderAbout(), renderTreatments(catalogue), renderPrivacy()]) {
+    assert.match(html, /href="\/contact#clinic-move"/);
+    assert.doesNotMatch(html, /37 Jacobs Street|Plan your visit|Contact &amp; directions/);
+  }
+});
+
+test('public pages use the clinic name in shared branding and matching search and share titles', () => {
+  for (const [html, prefix] of [[renderHome(catalogue), ''], [renderAbout(), 'About | '], [renderBookingPage('27836835433', catalogue), 'Book | ']]) {
+    const title = prefix + 'Shiloh Massage Therapy Clinic';
+    assert.ok(html.includes(`<title>${title}</title>`));
+    assert.ok(html.includes(`<meta property="og:title" content="${title}">`));
+    assert.match(html, /class="site-brand-name">Shiloh Massage Therapy Clinic</);
+    assert.match(html, /class="site-footer-name">Shiloh Massage Therapy Clinic</);
+  }
+  const about = renderAbout();
+  assert.match(about, /taking care of yourself is a necessity, not a luxury/);
+  assert.match(about, /href="\/treatments">Explore our treatments, see our prices/);
+  assert.match(about, /href="\/book">book online/);
+  assert.match(about, /Relax\. Restore\. Rejuvenate\./);
+});
+
 test('home leads with the Heidelberg location and shared brand chrome', () => {
   const html = renderHome(catalogue);
   assert.match(html, /<section class="home-hero">[\s\S]*?<div class="eyebrow">In the heart of Heidelberg<\/div>/);
   assert.match(html, /Massage and aesthetic services in Heidelberg’s newly renovated town centre/);
   assert.match(html, /class="site-brand-mark"/);
   assert.match(html, /class="site-footer-mark"/);
-  assert.match(html, /Contact &amp; directions/);
+  assert.match(html, /Contact Shiloh/);
   assert.match(html, new RegExp(`shiloh-mark-192\\.png\\?v=${PUBLIC_BRAND_ASSET_VERSION}`));
 });
 
@@ -231,7 +263,7 @@ test('home uses the approved editorial photography without presenting it as the 
   assert.match(html, /\.hero-visual-card\{display:none\}/);
   assert.match(html, /\.category-discovery-grid\{display:flex;flex-wrap:wrap;justify-content:center\}/);
   assert.match(html, /class="site-location-band"/);
-  assert.match(html, /Plan your visit to Shiloh at 37 Jacobs Street, Heidelberg/);
+  assert.match(html, /href="#clinic-move"/);
   assert.doesNotMatch(html, /assets\/booking\/(?:treatment-room-side|pedicure-side)\.webp/);
 });
 
@@ -384,7 +416,7 @@ test('public surfaces preserve approved descriptions while keeping booking notes
   assert.match(services, /Neo Pelvic Session/);
   assert.match(services, /Body &amp; Wellness/);
   assert.match(booking, /Neo Pelvic Session/);
-  assert.match(booking, /Shiloh Massage &amp; Aesthetic Clinic/);
+  assert.match(booking, /Shiloh Massage Therapy Clinic/);
 });
 
 test('both public menus offer staff the existing Workspace install doorway', () => {
@@ -403,7 +435,7 @@ test('public pages retain app navigation without the repeated app banner', () =>
     assert.match(html, /href="https:\/\/app\.shilohmtc\.co\.za\/my-shiloh\/"/);
     const footer = html.match(/<footer[\s\S]*?<\/footer>/)[0];
     assert.doesNotMatch(footer, /37 Jacobs Street/);
-    assert.match(html, /37 Jacobs Street/);
+    assert.match(html, /href="(?:\/contact)?#clinic-move"/);
   }
 });
 
