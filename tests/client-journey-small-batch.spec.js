@@ -21,7 +21,7 @@ async function open(page, { guest = false, previous = choice, status = 200 } = {
   return { reads: () => reads, writes };
 }
 for (const width of [390, 1440]) {
-  test(`previous treatment and directions are reviewable at ${width}`, async ({ page }, info) => {
+  test(`previous treatment and relocation are reviewable at ${width}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 1000 });
     const calls = await open(page);
     expect(calls.reads()).toBe(0);
@@ -30,14 +30,19 @@ for (const width of [390, 1440]) {
     await expect(page.locator('[data-previous-treatment-status]')).toContainText('Nothing has been booked');
     await expect(page.locator('[data-previous-treatment-continue]')).toHaveAttribute('href', '/my-shiloh/book?service=101');
     await page.getByText('Appointment details', { exact: true }).first().click();
-    const directions = page.getByRole('link', { name: 'Get directions in Google Maps (opens in a new tab)' }).first();
-    await expect(directions).toHaveAttribute('href', 'https://www.google.com/maps/dir/?api=1&destination=37%20Jacobs%20Street%2C%20Heidelberg%2C%20Gauteng%2C%20South%20Africa');
+    const details = page.locator('[data-booking-details]').first();
+    await expect(details).toContainText('Shiloh is moving!');
+    await expect(details).toContainText('closed our clinic at 37 Jacobs Street');
+    await expect(details).toContainText('68 Du Preez Street');
+    await expect(details.getByRole('link', { name: 'Call Reception' })).toHaveAttribute('href', 'tel:+27662399138');
+    await expect(details.getByRole('link', { name: 'WhatsApp Reception' })).toHaveAttribute('href', 'https://wa.me/27662399138');
+    await expect(details.getByRole('link', { name: /Get directions/i })).toHaveCount(0);
     expect(calls.reads()).toBe(1);
     expect(calls.writes).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const a11y = await new AxeBuilder({ page }).include('#bookings').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
     expect(a11y.violations.filter(item => ['serious', 'critical'].includes(item.impact))).toEqual([]);
-    await page.screenshot({ path: info.outputPath(`previous-treatment-directions-${width}.png`), fullPage: true });
+    await page.screenshot({ path: info.outputPath(`previous-treatment-relocation-${width}.png`), fullPage: true });
   });
   test(`desktop QR preserves selected treatment at ${width}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 1000 });

@@ -1,6 +1,7 @@
 const {
   PUBLIC_WEBSITE_NAME,
 } = require('./publicPresentation');
+const { CLINIC_RELOCATION } = require('../config/clinicRelocation');
 const { APP_ORIGIN } = require('../config/publicOrigins');
 
 const NAV_ITEMS = [
@@ -48,7 +49,7 @@ function renderSiteHeader(currentPath) {
 }
 
 function renderClinicMoveNotice() {
-  return `<section id="clinic-move" class="clinic-move" aria-labelledby="clinic-move-title"><h2 id="clinic-move-title">Shiloh is moving!</h2><p>We’ve closed our clinic at 37 Jacobs Street and plan to reopen at 68 Du Preez Street, Heidelberg, in mid to late January 2027. We’ll share the confirmed opening date here. Thank you for your support. We can’t wait to welcome you to our new space!</p></section>`;
+  return `<section id="clinic-move" class="clinic-move" aria-labelledby="clinic-move-title"><h2 id="clinic-move-title">${CLINIC_RELOCATION.title}</h2><p>${CLINIC_RELOCATION.notice}</p></section>`;
 }
 
 function renderSiteFooter(currentPath) {
