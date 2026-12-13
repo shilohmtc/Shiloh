@@ -28,14 +28,12 @@ test('booking shares one public canonical URL while retaining selected-service h
   }
 });
 
-test('Contact directions use only the existing published address without requesting visitor location', () => {
-  const html=renderContact();
-  const link=html.match(/<a[^>]*href="(https:\/\/www\.google\.com\/maps\/dir\/[^\"]*)"[^>]*>Get directions<\/a>/)[0];
-  const url=new URL(link.match(/href="([^"]*)"/)[1].replaceAll('&amp;','&'));
-  assert.equal(url.searchParams.get('api'),'1');
-  assert.equal(url.searchParams.get('destination'),'37 Jacobs Street, Heidelberg, Gauteng, South Africa');
-  assert.equal(url.searchParams.has('origin'),false);
-  assert.match(link,/target="_blank" rel="noopener noreferrer"/);
-  assert.match(link,/aria-label="Get directions in Google Maps \(opens in a new tab\)"/);
-  assert.doesNotMatch(html,/geolocation\.getCurrentPosition|maps\/api\/js/);
+test('Contact explains the clinic closure and preserves contact links without public directions or opening hours', () => {
+  const html = renderContact();
+  assert.match(html, /closed our clinic at 37 Jacobs Street/);
+  assert.match(html, /plan to reopen at 68 Du Preez Street/);
+  assert.match(html, /href="tel:\+27662399138"/);
+  assert.match(html, /href="https:\/\/wa.me\/27662399138"/);
+  assert.match(html, /href="mailto:info@shilohmtc.co.za"/);
+  assert.doesNotMatch(html, /Opening hours|Get directions|maps\/dir|geolocation\.getCurrentPosition|maps\/api\/js/);
 });

@@ -1,5 +1,5 @@
 const PUBLIC_BRAND_NAME = 'Shiloh Massage & Aesthetic Clinic';
-const PUBLIC_BRAND_SUBTITLE = 'Massage & Aesthetic Clinic';
+const PUBLIC_WEBSITE_NAME = 'Shiloh Massage Therapy Clinic';
 const PUBLIC_TAGLINE = 'Personal care. Thoughtful touch.';
 
 // Public families are a presentation layer over the canonical clinic
@@ -178,7 +178,7 @@ function publicBookingPathForService(service = {}) {
 
 module.exports = {
   PUBLIC_BRAND_NAME,
-  PUBLIC_BRAND_SUBTITLE,
+  PUBLIC_WEBSITE_NAME,
   PUBLIC_TAGLINE,
   PUBLIC_SERVICE_CATEGORY_ORDER,
   PUBLIC_SERVICE_NAME_ALIASES,

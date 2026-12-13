@@ -127,18 +127,16 @@ for (const width of [320, 390, 768, 900, 901, 1024, 1100, 1101, 1440]) {
       const { x, y, width, height } = n.getBoundingClientRect();
       return { x, y, width, height };
     }));
-    expect(cards).toHaveLength(3);
+    expect(cards).toHaveLength(2);
     if (width > 900) {
-      expect(cards[1].y).toBe(cards[2].y);
-      expect(Math.abs(cards[1].width - cards[2].width)).toBeLessThanOrEqual(1);
-      expect(cards[1].height).toBe(cards[2].height);
-      expect(cards[0].width).toBeGreaterThan(cards[1].width);
+      expect(cards[0].y).toBe(cards[1].y);
+      expect(Math.abs(cards[0].width - cards[1].width)).toBeLessThanOrEqual(1);
+      expect(cards[0].height).toBe(cards[1].height);
     } else {
       expect(cards[1].y).toBeGreaterThan(cards[0].y + cards[0].height);
-      expect(cards[2].y).toBeGreaterThan(cards[1].y + cards[1].height);
     }
     // The complete footer name uses the header's lettering without clipping or an orphaned last word.
-    await expect(page.locator('.site-footer-name')).toHaveText('Shiloh Massage & Aesthetic Clinic');
+    await expect(page.locator('.site-footer-name')).toHaveText('Shiloh Massage Therapy Clinic');
     const brand = await page.evaluate(() => {
       const header = getComputedStyle(document.querySelector('.site-brand-name'));
       const name = document.querySelector('.site-footer-name');

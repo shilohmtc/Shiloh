@@ -2,7 +2,7 @@ const {test,expect}=require('@playwright/test');
 const AxeBuilder=require('@axe-core/playwright').default;
 const {renderBookingPage}=require('../src/services/publicBookingPageEditorial');
 
-for(const width of [390,1440])test(`retired Places pages preserve review links and clinic directions at ${width}`,async({page},info)=>{
+for(const width of [390,1440])test(`retired Places pages preserve review links and clinic relocation information at ${width}`,async({page},info)=>{
   await page.setViewportSize({width,height:1000});
   const calls=[];
   page.on('request',request=>{if(/reviews\/google|visit\/places|places\.googleapis/.test(request.url()))calls.push(request.url());});
@@ -16,14 +16,14 @@ for(const width of [390,1440])test(`retired Places pages preserve review links a
       await expect(page.locator('.review-card')).toHaveCount(0);
     }
     if(story==='visit') {
-      await expect(page.getByRole('heading',{name:'Come find Shiloh in Heidelberg.'})).toBeVisible();
+      await expect(page.getByRole('heading',{name:'Contact Shiloh'})).toBeVisible();
       await expect(page.getByText('Accommodation starting points.')).toHaveCount(0);
       await expect(page.locator('[data-live-places-query]')).toHaveCount(0);
     }
     if(story==='contact') {
-      const link=page.getByRole('link',{name:'Get directions in Google Maps (opens in a new tab)',exact:true});
-      const url=new URL(await link.getAttribute('href'));
-      expect(url.searchParams.get('destination')).toBe('37 Jacobs Street, Heidelberg, Gauteng, South Africa');
+      await expect(page.getByRole('region',{name:'Shiloh is moving!'})).toContainText('68 Du Preez Street');
+      await expect(page.getByRole('link',{name:/Get directions/i})).toHaveCount(0);
+      await expect(page.getByRole('heading',{name:'Opening hours'})).toHaveCount(0);
     }
     const axe=await new AxeBuilder({page}).include('main').withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();
     expect(axe.violations.filter(v=>['serious','critical'].includes(v.impact))).toEqual([]);
