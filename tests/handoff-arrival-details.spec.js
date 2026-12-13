@@ -4,22 +4,19 @@ const { renderMyShilohPage } = require('../src/presentation/myShilohPwa');
 const { renderContact } = require('../src/services/publicWebsite');
 
 for (const width of [390, 1440]) {
-  test(`confirmed arrival details at ${width}`, async ({ page }, info) => {
+  test(`clinic relocation and Reception details at ${width}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto('/iframe.html?id=public-website-production-pages--contact&viewMode=story', { waitUntil: 'networkidle' });
-    const hours = page.locator('.clinic-opening-hours');
-    await expect(hours).toContainText('Tuesday–Friday');
-    await expect(hours).toContainText('08:00–17:00');
-    await expect(hours).toContainText('Saturday');
-    await expect(hours).toContainText('08:00–14:00');
-    await expect(hours).toContainText('Monday & Sunday');
-    await expect(hours).toContainText('Closed');
-    await expect(page.locator('.contact-booking')).toContainText('Public holiday hours may vary.');
-    await expect(page.locator('.contact-booking')).toContainText('subject to availability and booking rules');
-    await expect(page.locator('.contact-visit')).toContainText('Open parking in front of the clinic.');
-    await expect(page.locator('.contact-visit')).toContainText('no steps at the entrance or inside');
+    const notice = page.getByRole('region', { name: 'Shiloh is moving!' });
+    await expect(notice).toContainText('closed our clinic at 37 Jacobs Street');
+    await expect(notice).toContainText('68 Du Preez Street');
+    await expect(notice).toContainText('mid to late January 2027');
+    await expect(notice.getByRole('link')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Opening hours' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /Get directions/i })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Call Reception' })).toHaveAttribute('href', 'tel:+27662399138');
+    await expect(page.getByRole('link', { name: 'WhatsApp Reception' })).toHaveAttribute('href', 'https://wa.me/27662399138');
     await expect(page.getByRole('heading', { name: 'Great neighbours make life more beautiful.' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Get directions in Google Maps (opens in a new tab)' })).toHaveAttribute('href', /destination=37%20Jacobs%20Street/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const axe = await new AxeBuilder({ page }).include('main').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
     expect(axe.violations.filter(v => ['serious', 'critical'].includes(v.impact))).toEqual([]);
@@ -59,14 +56,17 @@ for (const copyFails of [false, true]) test(`treatment handoff retains instructi
   await expect(page.locator('[data-install-sheet]')).toBeVisible();
 });
 
-test('public arrival details and treatment fallback remain readable without JavaScript', async ({ browser }) => {
+test('public clinic relocation and treatment fallback remain readable without JavaScript', async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
   await page.route('**/*', route => route.abort());
   await page.route('https://synthetic.shiloh.test/no-script-contact', route => route.fulfill({ contentType: 'text/html', body: renderContact() }));
   await page.goto('https://synthetic.shiloh.test/no-script-contact');
-  await expect(page.locator('.clinic-opening-hours')).toContainText('08:00–17:00');
-  await expect(page.locator('.contact-visit')).toContainText('no steps');
+  const notice = page.getByRole('region', { name: 'Shiloh is moving!' });
+  await expect(notice).toContainText('closed our clinic at 37 Jacobs Street');
+  await expect(notice).toContainText('68 Du Preez Street');
+  await expect(page.getByRole('link', { name: 'Call Reception' })).toHaveAttribute('href', 'tel:+27662399138');
+  await expect(page.getByRole('link', { name: /Get directions/i })).toHaveCount(0);
   await page.route('https://synthetic.shiloh.test/no-script-app', route => route.fulfill({ contentType: 'text/html', body: renderMyShilohPage({ catalogue: [{ id: 103, name: 'Synthetic treatment', category: 'Massage', price: '250', duration: '30 min' }], selectedServiceId: '103' }) }));
   await page.goto('https://synthetic.shiloh.test/no-script-app');
   await expect(page.locator('noscript section')).toContainText('Treatment code: 103');
