@@ -45,7 +45,7 @@ function createCalendarPaymentsRouter({ env=process.env, sessionService, service
   router.post('/appointments/:appointmentId/deposit/waive',sameOrigin,requireSession,requireCsrf,async(req,res,next)=>{
     try {
       const body=req.body;
-      const keys=new Set(['requirementId','operationId','expectedRevision','reason','confirmed']);
+      const keys=new Set(['requirementId','operationId','expectedRevision','reason','confirmed','recoveryHistory']);
       if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key=>!keys.has(key))) return res.status(400).json({error:'Reload the booking and submit only the deposit waiver details.',code:'DEPOSIT_WAIVER_INVALID_INPUT',requestId:req.id});
       return res.status(201).json(await service.recordDepositWaiver({...body,adminId:req.staffBrowserSession.adminId,appointmentId:req.params.appointmentId}));
     } catch(error) { return sendError(error,req,res,next); }

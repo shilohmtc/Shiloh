@@ -42,6 +42,10 @@ async function main() {
     CREATE TABLE appointment_staff(appointment_id bigint,staff_name_snapshot text,position int);
     INSERT INTO appointment_staff SELECT id,'Synthetic therapist',1 FROM appointments;`);
     await db.query(fs.readFileSync('migrations/207_workspace_recovery_events.sql','utf8'));
+    await db.query(fs.readFileSync('migrations/208_workspace_recovery_waived.sql','utf8'));
+    await db.query(`INSERT INTO appointments VALUES(8,4,null,'cancelled',now(),now(),'Earlier case','ZAR',500);
+      INSERT INTO appointment_status_history VALUES (8,8,'cancelled','scheduled','admin:1','2026-11-30 21:59:59Z','Earlier');
+      UPDATE appointment_status_history SET changed_at='2026-11-30 22:00:00Z' WHERE id=1;`);
     const service=createRecovery(db,{getSummary:async({appointmentId})=>({available:true,deposit:String(appointmentId)==='1'?
       {state:'received',amount:'295.00'}:{state:'pending'}})});
     const p=await resolveCalendarAuthority(db,1);
@@ -51,6 +55,8 @@ async function main() {
     await assert.rejects(service.list({...p,business_role:'business_admin'}),{recoveryStatus:403});
     const list=await service.list(p);
     assert.equal(list.counts.open,3);
+    assert(!list.items.some(i=>i.id==='8'));
+    await assert.rejects(service.save(1,{history:'8',client:'4',revision:'0',assigned:'',reminder:'',replacement:'',note:'',reopening:false,state:'waived',confirmWaiver:true}),{recoveryStatus:409});
     assert.equal(list.counts.due,1);
     assert.equal(list.items[0].origin,'Clinic');
     assert.equal(list.items.find(i=>i.id==='2').origin,'Client');
@@ -78,7 +84,20 @@ async function main() {
     assert.equal(done.items[0].log.length,2);
     assert.equal(done.counts.open,2);
     assert.equal(done.rebooked,1);
-    assert.equal((await db.query('SELECT count(*) FROM appointment_status_history')).rows[0].count,'4');
+    const waiver={...action,history:'2',state:'waived',note:''};
+    await assert.rejects(service.save(1,waiver),{recoveryStatus:422});
+    await service.save(1,{...waiver,confirmWaiver:true});
+    const resolved=await service.list(p,'history');
+    assert.equal(resolved.counts.open,1);
+    assert.equal(resolved.rebooked,1);
+    assert.equal(resolved.counts.history,2);
+    assert.equal(resolved.items.find(i=>i.state==='waived').log[0].note,'');
+    assert.equal((await db.query('SELECT count(*) FROM appointment_status_history')).rows[0].count,'5');
+    if(process.env.RECOVERY_SYNTHETIC_DIR){
+      const example=resolved.items.find(i=>i.state==='rebooked');
+      Object.assign(example,{replacement_id:779,canWaiveReplacement:true});
+      fs.writeFileSync(process.env.RECOVERY_SYNTHETIC_DIR+'/resolved.html',renderRecovery(resolved));
+    }
     console.log('Recovery PostgreSQL proof passed');
   }finally{
     await db.end();

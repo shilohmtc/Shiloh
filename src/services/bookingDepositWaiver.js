@@ -32,8 +32,11 @@ function createBookingDepositWaiverActions({ db, ErrorType, positiveId, requestK
 
   async function record(input = {}) {
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
-    if (!reason || reason.length > 240 || (input.confirmed !== true && input.confirmed !== 'on')) fail('DEPOSIT_WAIVER_REASON_REQUIRED', 'Enter a short reason and confirm the whole booking deposit waiver.', 400);
-    const data = { adminId: positiveId(input.adminId), appointmentId: positiveId(input.appointmentId), requirementId: positiveId(input.requirementId), operationId: requestKey(input.operationId), expectedRevision: String(input.expectedRevision || ''), reason };
+    const recoveryHistory=input.recoveryHistory;
+    const recovery=typeof recoveryHistory==='string' && /^[1-9]\d{0,17}$/.test(recoveryHistory);
+    if (recoveryHistory!==undefined && (!recovery || reason)) fail('DEPOSIT_WAIVER_INVALID_INPUT','Reload the recovery booking.',400);
+    if ((!reason && !recovery) || reason.length > 240 || (input.confirmed !== true && input.confirmed !== 'on')) fail('DEPOSIT_WAIVER_REASON_REQUIRED', 'Enter a short reason and confirm the whole booking deposit waiver.', 400);
+    const data = { adminId: positiveId(input.adminId), appointmentId: positiveId(input.appointmentId), requirementId: positiveId(input.requirementId), operationId: requestKey(input.operationId), expectedRevision: String(input.expectedRevision || ''), ...(recovery?{recoveryHistory}:{reason}) };
     const revision = new Date(data.expectedRevision);
     if (!Number.isFinite(revision.getTime()) || revision.toISOString() !== data.expectedRevision) fail('DEPOSIT_WAIVER_REVISION_REQUIRED', 'Reload the booking before waiving its deposit.', 400);
     const fingerprint = createHash('sha256').update(JSON.stringify(data)).digest('hex');
@@ -70,6 +73,8 @@ function createBookingDepositWaiverActions({ db, ErrorType, positiveId, requestK
       const subject = await loadSubject(client, data.appointmentId);
       if (subject.groupId !== seed.groupId || !members.length) fail('DEPOSIT_WAIVER_SCOPE_CHANGED', 'Reload the booking and review all included appointments.');
       if (!members.every(member => allowsAppointmentTarget(operator.calendarAuthority, { staffIds: member.staff_ids, serviceIds: member.service_ids }))) fail('DEPOSIT_WAIVER_FORBIDDEN', 'Every appointment in this shared booking must be within your current access.', 403);
+      if(recovery && (subject.groupId || !await require('./workspaceRecovery').linkedReplacement(client,data.adminId,recoveryHistory,data.appointmentId)))
+        fail('DEPOSIT_WAIVER_SCOPE_CHANGED','Review the verified replacement booking in Client Recovery.');
       const account = (await client.query(`SELECT * FROM booking_payment_accounts WHERE ${subject.groupId ? 'appointment_group_id' : 'appointment_id'}=$1 FOR UPDATE`, [subject.groupId || subject.appointmentId])).rows[0];
       if (!account) fail('DEPOSIT_WAIVER_REVIEW_REQUIRED', 'Open payment details and review the existing deposit requirement first.');
       const clock = (await client.query('SELECT clock_timestamp() AS now')).rows[0].now;
@@ -108,7 +113,7 @@ function createBookingDepositWaiverActions({ db, ErrorType, positiveId, requestK
       const closed = requests.filter(row => row.purpose === 'deposit' && Number(row.deposit_requirement_id) === Number(requirement.id) && ['created','link_issued','pending'].includes(row.state)).map(row => Number(row.id));
       if (closed.length) await client.query("UPDATE payment_requests SET state='cancelled',updated_at=NOW() WHERE id=ANY($1::bigint[]) AND state IN ('created','link_issued','pending')", [closed]);
       await client.query("UPDATE booking_deposit_requirements SET state='waived',updated_at=NOW() WHERE id=$1", [requirement.id]);
-      const result = { paymentAccountId: Number(account.id), requirementId: Number(requirement.id), groupId: subject.groupId, appointmentIds: members.map(member => Number(member.id)), state: 'waived', originalRequiredAmount: String(requirement.required_amount), reason, actorAdminId: data.adminId };
+      const result = { paymentAccountId: Number(account.id), requirementId: Number(requirement.id), groupId: subject.groupId, appointmentIds: members.map(member => Number(member.id)), state: 'waived', originalRequiredAmount: String(requirement.required_amount), ...(recovery?{recoveryHistory}:{reason}), actorAdminId: data.adminId };
       const audit = (await client.query(`INSERT INTO crm_audit_events(actor_admin_id,action,entity_type,entity_id,metadata) VALUES($1,'booking.deposit_waived','booking_payment_account',$2,$3::jsonb) RETURNING id,created_at`, [data.adminId, account.id, JSON.stringify({ operationId: data.operationId, fingerprint, result, originalRequirement: requirement, originalMembers: snapshots, originalNetPaid: String(evidence.net_paid), canonicalAmountDue: String(account.canonical_amount_due), currency: account.currency, closedDepositRequestIds: closed, originalRequestStates: requests.filter(row => closed.includes(Number(row.id))).map(row => ({id:Number(row.id),state:row.state})), fullSharedAccount: true, treatmentPriceChanged: false, moneyRecorded: false, receiptIssued: false })])).rows[0];
       if (!audit) fail('DEPOSIT_WAIVER_AUDIT_REQUIRED', 'The waiver could not be recorded safely.');
       await client.query('COMMIT');

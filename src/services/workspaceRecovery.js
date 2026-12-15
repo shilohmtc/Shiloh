@@ -29,7 +29,8 @@ const source = `
  LEFT JOIN appointment_booking_approvals approval ON approval.appointment_id=a.id
  LEFT JOIN LATERAL (SELECT * FROM workspace_recovery_events WHERE history_id=h.id
    ORDER BY id DESC LIMIT 1) e ON true
- WHERE a.status IN ('cancelled','no_show') AND a.client_id IS NULL
+ WHERE h.changed_at >= TIMESTAMPTZ '2026-12-01 00:00:00 Africa/Johannesburg'
+ AND a.status IN ('cancelled','no_show') AND a.client_id IS NULL
  AND (e.id IS NULL OR e.client_id=c.id)
  AND EXISTS (SELECT 1 FROM crm_v2_client_relationships cr WHERE cr.client_id=c.id
    AND cr.relationship_type='clinic' AND cr.owner_staff_id IS NULL AND cr.status='active')
@@ -71,7 +72,7 @@ function createRecovery(db=pool, payments=createBookingPaymentService()) {
   async function list(principal, filter='open', page=1) {
     if (!await permitted(db,principal)) reject(403);
     const rows=(await db.query(queue)).rows;
-    const closed=r=>['rebooked','declined'].includes(r.state);
+    const closed=r=>['rebooked','declined','waived'].includes(r.state);
     const open=rows.filter(r=>!closed(r));
     const views={open, due:open.filter(r=>r.ready), reopening:open.filter(r=>r.reopening),
       mine:open.filter(r=>String(r.assigned_id)===String(principal.id)), history:rows.filter(closed)};
@@ -82,7 +83,14 @@ function createRecovery(db=pool, payments=createBookingPaymentService()) {
       FROM staff_admin_accounts a LEFT JOIN staff s ON s.id=a.staff_id WHERE a.active ORDER BY a.display_name`)).rows.filter(eligible);
     const team=[];
     for(const member of possible) if(await permitted(db,member)) team.push(member);
+    const waiverTargets=new Set();
+    if(items.some(item=>item.replacement_id)&&principal.permissions['payment:collect']===true) {
+      const targets=await require('./workspaceDepositAttention').list({principal});
+      for(const target of targets||[]) if(target.canWaiveDeposit && target.members.length===1)
+        waiverTargets.add(String(target.appointmentId));
+    }
     for(const item of items) {
+      item.canWaiveReplacement=waiverTargets.has(String(item.replacement_id));
       item.log=(await db.query(`SELECT e.state,e.note,e.created_at,a.display_name FROM workspace_recovery_events e
         JOIN staff_admin_accounts a ON a.id=e.actor_id WHERE history_id=$1 AND client_id=$2 ORDER BY e.id DESC`,
       [item.history_id,item.client_id])).rows;
@@ -103,13 +111,14 @@ function createRecovery(db=pool, payments=createBookingPaymentService()) {
       }):null};
   }
   async function save(adminId, input) {
-    const {history,revision,assigned,state,reminder,note,reopening,replacement,client}=input||{};
+    const {confirmWaiver,history,revision,assigned,state,reminder,note,reopening,replacement,client}=input||{};
     if(![revision,assigned,reminder,replacement].every(v=>typeof v==='string') || ![history,client].every(v=>typeof v==='string'&&/^[1-9]\d{0,17}$/.test(v)) ||
-      !/^\d{1,18}$/.test(revision)|| !['open','waiting','later','contacted','declined','rebooked'].includes(state)
+      !/^\d{1,18}$/.test(revision)|| !['open','waiting','later','contacted','declined','rebooked','waived'].includes(state)
       ||typeof note!=='string'||note.length>400||typeof reopening!=='boolean'
       ||(assigned!==''&&!/^[1-9]\d{0,17}$/.test(assigned))
       ||(state==='later'&&!/^\d{4}-\d{2}-\d{2}$/.test(reminder))
       ||(state==='rebooked'&&!/^[1-9]\d{0,17}$/.test(replacement))) reject(422);
+    if(state==='waived' && confirmWaiver!==true) reject(422);
     const tx=await db.connect();
     try {
       await tx.query('BEGIN');
@@ -124,7 +133,7 @@ function createRecovery(db=pool, payments=createBookingPaymentService()) {
       const row=(await tx.query(`SELECT a.id,h.changed_at,coalesce(e.id,0) AS revision,e.state ${source}
        AND h.id=$1 AND c.id=$2
        FOR SHARE OF c`,[history,client])).rows[0];
-      if(!row||String(row.revision)!==revision||['declined','rebooked'].includes(row.state)) reject();
+      if(!row||String(row.revision)!==revision||['declined','rebooked','waived'].includes(row.state)) reject();
       if(state==='rebooked'&&!(await tx.query(candidates+' AND b.id=$3 FOR UPDATE OF b',[row.id,row.changed_at,replacement])).rowCount) reject();
       if(state==='later'&&!(await tx.query("SELECT $1::date >= (now() AT TIME ZONE 'Africa/Johannesburg')::date AS ok",[reminder])).rows[0].ok) reject(422);
       await tx.query(`INSERT INTO workspace_recovery_events(history_id,client_id,actor_id,assigned_id,state,reminder,note,reopening,replacement_id)
@@ -143,8 +152,29 @@ async function dashboard(principal) {
   try {
     if(!await permitted(pool,principal)) return null;
     const {rows}=await pool.query(`SELECT count(*)::int AS due FROM (${queue}) q
-      WHERE ready AND state NOT IN ('rebooked','declined')`);
+      WHERE ready AND state NOT IN ('rebooked','declined','waived')`);
     return {due:rows[0].due};
   } catch { return eligible(principal)?{unavailable:true}:null; }
 }
-module.exports={createRecovery,eligible,dashboard};
+async function accessible(session) {
+  if(!session?.viewer) return false;
+  const principal=await resolveCalendarAuthority(pool,session.adminId);
+  const {dashboardAuthority,viewerMatchesPrincipal}=require('./workspaceDashboard');
+  return Boolean(dashboardAuthority(principal) && viewerMatchesPrincipal(session.viewer,principal,session.accountPrincipal)
+    && await permitted(pool,principal));
+}
+
+// Only a staff-confirmed replacement may use the recovery-specific deposit form.
+// Recheck identity and coordination access inside the payment transaction too.
+async function linkedReplacement(db, adminId, history, appointmentId) {
+  if(typeof history!=='string'||!/^([1-9]\d{0,17})$/.test(history)) return false;
+  if(!await permitted(db,await resolveCalendarAuthority(db,adminId))) return false;
+  const result=await db.query(`SELECT 1 ${source}
+    AND h.id=$1 AND e.state='rebooked' AND e.replacement_id=$2
+    AND EXISTS (SELECT 1 FROM appointments b WHERE b.id=e.replacement_id
+      AND b.crm_v2_client_id=c.id AND b.client_id IS NULL AND b.id<>a.id AND b.created_at>h.changed_at
+      AND cardinality(${services('a')})>0 AND ${services('a')}=${services('b')}
+      AND NOT EXISTS (SELECT 1 FROM appointment_group_members WHERE appointment_id=b.id))`,[history,appointmentId]);
+  return result.rowCount===1;
+}
+module.exports={createRecovery,eligible,dashboard,accessible,linkedReplacement};

@@ -2,7 +2,7 @@
 
 const {formatRand}=require('./currency');
 const root='/calendar/workspace/recovery';
-const states={open:'Contact required',contacted:'Contacted',waiting:'Awaiting reply',later:'Follow up later',declined:'Client declined',rebooked:'Rebooked'};
+const states={open:'Contact required',contacted:'Contacted',waiting:'Awaiting reply',later:'Follow up later',declined:'Client declined',rebooked:'Rebooked',waived:'Follow-up waived'};
 const filters={open:'Outstanding',due:'Due now',mine:'Assigned to me',reopening:'Reopening',history:'Resolved'};
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date=value=>new Date(value).toLocaleString('en-ZA',{timeZone:'Africa/Johannesburg',dateStyle:'medium',timeStyle:'short'});
@@ -16,7 +16,7 @@ function deposit(d) {
 function card(item,model) {
   const {id,phone,assigned_id:owner}=item;
   const assignee=model.team.find(s=>String(s.id)===String(owner));
-  const closed=['declined','rebooked'].includes(item.state);
+  const closed=['declined','rebooked','waived'].includes(item.state);
   const contact=String(owner)!==String(model.adminId)?'<small>Assign this follow-up to yourself before contacting the client.</small>':phone?`<a href="tel:+${phone}">Call</a><a href="https://wa.me/${phone}" rel="noopener noreferrer" target="_blank">WhatsApp</a>`:'<small>Verify contact details first.</small>';
   return `<article><div class="row"><strong class="tag">${escape(item.origin)}${item.origin==='No-show'?'':' cancellation'}</strong>
     <span>${closed?states[item.state]:(item.ready?'Due now':'Due '+date(item.due))}</span></div>
@@ -26,18 +26,28 @@ function card(item,model) {
     ${model.values?'<p>'+deposit(item.deposit)+'</p>':''}
     <p>${states[item.state]} · ${escape(assignee?.display_name||(owner?'Reassign staff':'Unassigned'))}
     ${item.replacement_id?' · Booking #'+item.replacement_id:''}</p>
+    ${item.canWaiveReplacement?`<div data-recovery-deposit="${escape(item.replacement_id)}" data-history="${escape(item.history_id)}">
+      <button type="button">Waive deposit for #${escape(item.replacement_id)}</button>
+      <p role="status"></p>
+      <div hidden>
+        <p>This may confirm the replacement booking. Treatment charges, payments and cancellation history stay unchanged.</p>
+        <label><input type="checkbox"> I confirm the deposit waiver for this replacement booking.</label>
+        <button type="button" disabled>Confirm deposit waiver</button>
+        <button type="button">Keep deposit</button>
+      </div></div>`:''}
     ${item.log.length?`<details><summary>Follow-up history (${item.log.length})</summary>${item.log.map(e=>`<p>${date(e.created_at)} · ${escape(e.display_name)} · ${states[e.state]}<br>${escape(e.note)}</p>`).join('')}</details>`:''}
     ${closed?'':`<div class="row">${contact}${model.canBook?`<a href="/calendar/book?client=${item.client_id}">Reschedule</a>`:''}</div>
     ${item.matches.length?'<p><strong>Possible rebooking</strong> · Check the appointment before contacting this client.</p>':''}
     <details><summary>Update follow-up</summary>
     <form method="post" action="/calendar/workspace/recovery" data-history="${item.history_id}" data-client="${item.client_id}" data-revision="${item.revision}">
     <label>Assigned to<select name="assigned"><option value="">Unassigned</option>${model.team.map(s=>option(s.id,s.display_name,owner)).join('')}</select></label>
-    <label>Outcome<select name="state">${Object.entries(states).filter(([k])=>k!=='rebooked'||item.matches.length).map(([k,v])=>option(k,v,item.state)).join('')}</select></label>
+    <label>Outcome<select name="state">${Object.entries(states).filter(([k])=>k!=='rebooked'||item.matches.length).map(([k,v])=>option(k,k==='waived'?'Waive follow-up':v,item.state)).join('')}</select></label>
     <label data-when="later">Reminder date<input type="date" name="reminder" value="${escape(item.reminder)}"></label>
     <label data-when="rebooked">Confirm replacement appointment<select name="replacement"><option value="">Choose booking</option>${item.matches.map(m=>option(m.id,'#'+m.id+' · '+date(m.starts_at))).join('')}</select></label>
     <label><input type="checkbox" name="reopening"${item.reopening?' checked':''}> Include in reopening list</label>
-    <label>Staff note<textarea name="note" maxlength="400" rows="2"></textarea></label>
-    <small>Rescheduling creates a separate booking. Saving does not message the client or change a deposit. Rebooked and declined close this follow-up.</small>
+    <label data-when="waived"><input type="checkbox" name="confirmWaiver"> Close this follow-up without changing the booking or payments.</label>
+    <label>Staff note (optional)<textarea name="note" maxlength="400" rows="2"></textarea></label>
+    <small>Rescheduling creates a separate booking. Saving does not message the client or change a deposit. Rebooked, declined and waived move to Resolved.</small>
     <button>Save follow-up</button><p role="status"></p></form></details>`}
     </article>`;
 }
@@ -60,7 +70,7 @@ function renderRecovery(model) {
   :focus-visible{outline:3px solid #a24416;outline-offset:3px}[hidden]{display:none}
   </style></head><body><main><a href="/calendar/workspace">← Dashboard</a>
   <h1>Client recovery &amp; follow‑ups</h1>
-  <p>Individual clinic bookings · Times in SAST. Clinic cancellations come first.</p>
+  <p>Cancellations and no-shows from 1 December 2026 (SAST). Cases stay open until the clinic resolves them.</p>
   <div class="metrics">${metric('Due now',counts.due)}${metric('Rebooked',model.rebooked)}${metric('Rebooked share',counts.open+counts.history?Math.round(100*model.rebooked/(counts.open+counts.history))+'%':'—')}
   ${values?metric('Open booking value',values[0]==null?'Unknown':formatRand(values[0]))+metric('Rebooked original value',values[1]==null?'Unknown':formatRand(values[1])):''}</div>
   <p>Outstanding · ${model.origins.map(([name,n])=>name+' '+n).join(' · ')}</p>
@@ -72,10 +82,67 @@ function renderRecovery(model) {
   <script src="${root}.js"></script></body></html>`;
 }
 function recoveryClient() {
+  for(const panel of document.querySelectorAll('[data-recovery-deposit]')){
+    const [review,confirm,cancel]=panel.querySelectorAll('button');
+    const box=panel.querySelector('input'),details=panel.querySelector('div'),status=panel.querySelector('[role=status]');
+    const id=panel.dataset.recoveryDeposit,url='/calendar/payments/appointments/'+id;
+    let decision;
+    box.onchange=()=>{confirm.disabled=!box.checked;};
+    cancel.onclick=()=>{
+      decision=null;
+      details.hidden=true;
+      box.checked=false;
+      confirm.disabled=true;
+      status.textContent='';
+      review.disabled=false;
+      review.focus();
+    };
+    review.onclick=async()=>{
+      review.disabled=true;
+      status.textContent='Checking deposit…';
+      try{
+        const response=await fetch(url+'/state',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(15000)});
+        if(!response.ok)throw Error();
+        const model=await response.json(),subject=model.subject,req=model.deposit?.requirement,members=model.deposit?.scope?.members;
+        const due=Number(req?.required_amount)-Number(req?.net_paid||0);
+        if(!model.authority?.canWaiveDeposit||subject.final||subject.groupId||model.priceReview||model.paymentReview||
+           model.deposit?.applicable!==true||req?.state!=='awaiting'||!(due>0)||!req.id||!subject.pricingRevision||
+           members?.length!==1||String(members[0].appointmentId)!==id||String(subject.appointmentId)!==id)throw Error();
+        decision={operationId:crypto.randomUUID(),recoveryHistory:panel.dataset.history,requirementId:String(req.id),
+          expectedRevision:subject.pricingRevision,confirmed:true};
+        status.textContent='Booking #'+id+' · '+members[0].clientName+' · '+members[0].serviceName+' · Deposit due R'+due.toFixed(2);
+        details.hidden=false;
+        box.focus();
+      }catch{
+        status.textContent='Could not verify an eligible replacement deposit. Check the booking in Payments.';
+        review.disabled=false;
+      }
+    };
+    confirm.onclick=async()=>{
+      if(!decision||!box.checked||confirm.disabled)return;
+      confirm.disabled=cancel.disabled=box.disabled=true;
+      status.textContent='Recording deposit waiver…';
+      try{
+        const post=(path,data,headers={})=>fetch(path,{method:'POST',cache:'no-store',credentials:'same-origin',
+          headers:{'Content-Type':'application/json',Accept:'application/json',...headers},body:JSON.stringify(data),signal:AbortSignal.timeout(15000)});
+        const csrf=await post('/calendar/staff-auth/csrf',{});
+        const token=(await csrf.json()).csrfToken;
+        if(!csrf.ok||!token)throw Error();
+        const result=await post(url+'/deposit/waive',decision,{'X-Shiloh-CSRF-Token':token});
+        if(result.status!==201||!result.headers.get('content-type')?.includes('application/json'))throw Error();
+        status.textContent='Deposit waived for booking #'+id+'.';
+        review.hidden=true;
+      }catch{
+        status.textContent='Could not confirm this waiver. Check Payments before trying again.';
+      }
+      details.hidden=true;
+    };
+  }
   for(const form of document.forms) {
     function update(){
       for(const label of form.querySelectorAll('[data-when]')){
         label.hidden=label.dataset.when!==form.elements.state.value;
+        if(label.hidden&&label.dataset.when==='waived') form.elements.confirmWaiver.checked=false;
         label.querySelector('input,select').required=!label.hidden;
       }
     }
@@ -87,7 +154,7 @@ function recoveryClient() {
       if(button.disabled)return;
       button.disabled=true;
       status.textContent='Saving…';
-      const body={...form.dataset,...Object.fromEntries(new FormData(form)),reopening:form.elements.reopening.checked};
+      const body={...form.dataset,...Object.fromEntries(new FormData(form)),confirmWaiver:form.elements.confirmWaiver.checked,reopening:form.elements.reopening.checked};
       const request=(url,data,headers={})=>fetch(url,{method:'POST',credentials:'same-origin',cache:'no-store',
         headers:{'Content-Type':'application/json',Accept:'application/json',...headers},body:JSON.stringify(data),signal:AbortSignal.timeout(15000)});
       try {

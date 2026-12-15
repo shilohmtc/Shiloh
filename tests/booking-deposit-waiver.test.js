@@ -68,3 +68,29 @@ for(const status of ['cancelled','completed','no_show'])test(`exact retry after 
  const {createBookingPaymentService}=require('../src/services/bookingPayments');const replayService=createBookingPaymentService({db,ozow:{configured:()=>false},rewards:{getClientBalance:async()=>null,syncEligibleEarnings:async()=>{}},deposits:{getPosition:async()=>({requirement:{state:'waived'},scope:{members:[{appointmentId:201}]}})},confirmBooking:async()=>{confirmations++;}});
  await assert.rejects(replayService.recordDepositWaiver(input()),{code:'DEPOSIT_WAIVER_BOOKING_UNAVAILABLE'});assert.equal(confirmations,0);assert.equal((await db.query('SELECT status FROM appointments WHERE id=201')).rows[0].status,status);assert.equal((await db.query("SELECT COUNT(*)::int AS n FROM crm_audit_events WHERE action='booking.deposit_waived'")).rows[0].n,1);const audit=(await db.query("SELECT created_at FROM crm_audit_events WHERE id=$1",[first.auditId])).rows[0];assert.equal(new Date(audit.created_at).toISOString(),new Date(first.waivedAt).toISOString());
 });
+
+test('only a verified recovery replacement permits confirmation without recording a reason',async t=>{
+ const {db,service}=await setup(t);
+ await db.query(`ALTER TABLE appointment_booking_approvals ADD COLUMN decision_note text;
+ ALTER TABLE appointments ADD COLUMN created_at timestamptz DEFAULT '2027-01-05';
+ UPDATE appointments SET status='cancelled' WHERE id=202;
+ UPDATE staff_admin_accounts SET permissions=permissions||'{"client:manage":true,"client:lookup":true,"booking:update":true}'::jsonb WHERE id=2;
+ CREATE TABLE crm_v2_client_relationships(client_id bigint,relationship_type text,owner_staff_id bigint,status text);
+ INSERT INTO crm_v2_client_relationships VALUES(101,'clinic',null,'active');
+ ALTER TABLE appointment_status_history ADD COLUMN from_status text;
+ INSERT INTO appointment_status_history VALUES(17,202,'cancelled','2026-12-15','scheduled');`);
+ for(const name of ['207_workspace_recovery_events','208_workspace_recovery_waived'])
+   await db.query(require('node:fs').readFileSync('migrations/'+name+'.sql','utf8'));
+ const request=input({reason:undefined,recoveryHistory:'17'});
+ await assert.rejects(service.recordDepositWaiver(request),{code:'DEPOSIT_WAIVER_SCOPE_CHANGED'});
+ await db.query("INSERT INTO workspace_recovery_events(history_id,client_id,actor_id,state,note,replacement_id) VALUES(17,101,2,'rebooked','',201)");
+ await assert.rejects(service.recordDepositWaiver({...request,confirmed:false}),{code:'DEPOSIT_WAIVER_REASON_REQUIRED'});
+ await assert.rejects(service.recordDepositWaiver({...request,recoveryHistory:'18'}),{code:'DEPOSIT_WAIVER_SCOPE_CHANGED'});
+ const before=await snapshot(db);
+ const result=await service.recordDepositWaiver(request);
+ assert.equal(result.state,'waived');
+ assert.equal(result.recoveryHistory,'17');
+ assert.equal(Object.hasOwn(result,'reason'),false);
+ assert.deepEqual(await snapshot(db),before);
+ assert.equal((await service.recordDepositWaiver(request)).status,'idempotent_replay');
+});
