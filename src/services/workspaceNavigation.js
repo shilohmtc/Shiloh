@@ -12,6 +12,7 @@ const problemReports = require('./problemReports');
 const DESTINATIONS = Object.freeze({
   website: '/calendar/website',
   dashboard: '/calendar/workspace',
+  recovery: '/calendar/workspace/recovery',
   calendar: '/calendar/read-only?view=week&staff=all&phoneStaff=default',
   clients: '/calendar/clients',
   clientInsights: '/calendar/clients/insights',
@@ -57,6 +58,7 @@ function createWorkspaceNavigationService({
   clinicHoursAccessService = workspaceClinicHours,
   voucherAccessService = giftVouchers,
   rewardsAccessService = shilohRewards,
+  recoveryAccess = null,
   problemReportsAccessService = { resolveWorkspaceAccess: async () => null },
 } = {}) {
   async function resolve({ session } = {}) {
@@ -82,6 +84,8 @@ function createWorkspaceNavigationService({
       website: allowedDestination(website.status === 'fulfilled' && Boolean(website.value), 'website'),
       dashboard: allowedDestination(calendarAllowed, 'dashboard'),
       calendar: allowedDestination(calendarAllowed, 'calendar'),
+      ...(recoveryAccess && await recoveryAccess(session).catch(()=>false)
+        ? {recovery:allowedDestination(true,'recovery')} : {}),
       clients: allowedDestination(clientsAllowed || clientToolsAllowed, 'clients'),
       clientInsights: allowedDestination(clientsAllowed, 'clientInsights'),
       messages: allowedDestination(clientsAllowed, 'messages'),
@@ -106,7 +110,7 @@ function createWorkspaceNavigationService({
   return { resolve };
 }
 
-const service = createWorkspaceNavigationService({ problemReportsAccessService: problemReports, websiteAccessService:websiteContent });
+const service = createWorkspaceNavigationService({ recoveryAccess:require('./workspaceRecovery').accessible, problemReportsAccessService: problemReports, websiteAccessService:websiteContent });
 
 module.exports = {
   DESTINATIONS,

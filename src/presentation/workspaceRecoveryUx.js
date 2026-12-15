@@ -2,7 +2,7 @@
 
 const {formatRand}=require('./currency');
 const root='/calendar/workspace/recovery';
-const states={open:'Contact required',contacted:'Contacted',waiting:'Awaiting reply',later:'Follow up later',declined:'Client declined',rebooked:'Rebooked'};
+const states={open:'Contact required',contacted:'Contacted',waiting:'Awaiting reply',later:'Follow up later',declined:'Client declined',rebooked:'Rebooked',waived:'Follow-up waived'};
 const filters={open:'Outstanding',due:'Due now',mine:'Assigned to me',reopening:'Reopening',history:'Resolved'};
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date=value=>new Date(value).toLocaleString('en-ZA',{timeZone:'Africa/Johannesburg',dateStyle:'medium',timeStyle:'short'});
@@ -16,7 +16,7 @@ function deposit(d) {
 function card(item,model) {
   const {id,phone,assigned_id:owner}=item;
   const assignee=model.team.find(s=>String(s.id)===String(owner));
-  const closed=['declined','rebooked'].includes(item.state);
+  const closed=['declined','rebooked','waived'].includes(item.state);
   const contact=String(owner)!==String(model.adminId)?'<small>Assign this follow-up to yourself before contacting the client.</small>':phone?`<a href="tel:+${phone}">Call</a><a href="https://wa.me/${phone}" rel="noopener noreferrer" target="_blank">WhatsApp</a>`:'<small>Verify contact details first.</small>';
   return `<article><div class="row"><strong class="tag">${escape(item.origin)}${item.origin==='No-show'?'':' cancellation'}</strong>
     <span>${closed?states[item.state]:(item.ready?'Due now':'Due '+date(item.due))}</span></div>
@@ -26,18 +26,20 @@ function card(item,model) {
     ${model.values?'<p>'+deposit(item.deposit)+'</p>':''}
     <p>${states[item.state]} · ${escape(assignee?.display_name||(owner?'Reassign staff':'Unassigned'))}
     ${item.replacement_id?' · Booking #'+item.replacement_id:''}</p>
+    ${item.canWaiveReplacement?`<a href="/calendar/payments/appointments/${item.replacement_id}?recovery=${item.history_id}#deposit-waiver">Waive deposit for #${item.replacement_id}</a>`:''}
     ${item.log.length?`<details><summary>Follow-up history (${item.log.length})</summary>${item.log.map(e=>`<p>${date(e.created_at)} · ${escape(e.display_name)} · ${states[e.state]}<br>${escape(e.note)}</p>`).join('')}</details>`:''}
     ${closed?'':`<div class="row">${contact}${model.canBook?`<a href="/calendar/book?client=${item.client_id}">Reschedule</a>`:''}</div>
     ${item.matches.length?'<p><strong>Possible rebooking</strong> · Check the appointment before contacting this client.</p>':''}
     <details><summary>Update follow-up</summary>
     <form method="post" action="/calendar/workspace/recovery" data-history="${item.history_id}" data-client="${item.client_id}" data-revision="${item.revision}">
     <label>Assigned to<select name="assigned"><option value="">Unassigned</option>${model.team.map(s=>option(s.id,s.display_name,owner)).join('')}</select></label>
-    <label>Outcome<select name="state">${Object.entries(states).filter(([k])=>k!=='rebooked'||item.matches.length).map(([k,v])=>option(k,v,item.state)).join('')}</select></label>
+    <label>Outcome<select name="state">${Object.entries(states).filter(([k])=>k!=='rebooked'||item.matches.length).map(([k,v])=>option(k,k==='waived'?'Waive follow-up':v,item.state)).join('')}</select></label>
     <label data-when="later">Reminder date<input type="date" name="reminder" value="${escape(item.reminder)}"></label>
     <label data-when="rebooked">Confirm replacement appointment<select name="replacement"><option value="">Choose booking</option>${item.matches.map(m=>option(m.id,'#'+m.id+' · '+date(m.starts_at))).join('')}</select></label>
     <label><input type="checkbox" name="reopening"${item.reopening?' checked':''}> Include in reopening list</label>
-    <label>Staff note<textarea name="note" maxlength="400" rows="2"></textarea></label>
-    <small>Rescheduling creates a separate booking. Saving does not message the client or change a deposit. Rebooked and declined close this follow-up.</small>
+    <label data-when="waived"><input type="checkbox" name="confirmWaiver"> Close this follow-up without changing the booking or payments.</label>
+    <label>Staff note (optional)<textarea name="note" maxlength="400" rows="2"></textarea></label>
+    <small>Rescheduling creates a separate booking. Saving does not message the client or change a deposit. Rebooked, declined and waived move to Resolved.</small>
     <button>Save follow-up</button><p role="status"></p></form></details>`}
     </article>`;
 }
@@ -60,7 +62,7 @@ function renderRecovery(model) {
   :focus-visible{outline:3px solid #a24416;outline-offset:3px}[hidden]{display:none}
   </style></head><body><main><a href="/calendar/workspace">← Dashboard</a>
   <h1>Client recovery &amp; follow‑ups</h1>
-  <p>Individual clinic bookings · Times in SAST. Clinic cancellations come first.</p>
+  <p>Cancellations and no-shows from 1 December 2026 (SAST). Cases stay open until the clinic resolves them.</p>
   <div class="metrics">${metric('Due now',counts.due)}${metric('Rebooked',model.rebooked)}${metric('Rebooked share',counts.open+counts.history?Math.round(100*model.rebooked/(counts.open+counts.history))+'%':'—')}
   ${values?metric('Open booking value',values[0]==null?'Unknown':formatRand(values[0]))+metric('Rebooked original value',values[1]==null?'Unknown':formatRand(values[1])):''}</div>
   <p>Outstanding · ${model.origins.map(([name,n])=>name+' '+n).join(' · ')}</p>
@@ -76,6 +78,7 @@ function recoveryClient() {
     function update(){
       for(const label of form.querySelectorAll('[data-when]')){
         label.hidden=label.dataset.when!==form.elements.state.value;
+        if(label.hidden&&label.dataset.when==='waived') form.elements.confirmWaiver.checked=false;
         label.querySelector('input,select').required=!label.hidden;
       }
     }
@@ -87,7 +90,7 @@ function recoveryClient() {
       if(button.disabled)return;
       button.disabled=true;
       status.textContent='Saving…';
-      const body={...form.dataset,...Object.fromEntries(new FormData(form)),reopening:form.elements.reopening.checked};
+      const body={...form.dataset,...Object.fromEntries(new FormData(form)),confirmWaiver:form.elements.confirmWaiver.checked,reopening:form.elements.reopening.checked};
       const request=(url,data,headers={})=>fetch(url,{method:'POST',credentials:'same-origin',cache:'no-store',
         headers:{'Content-Type':'application/json',Accept:'application/json',...headers},body:JSON.stringify(data),signal:AbortSignal.timeout(15000)});
       try {

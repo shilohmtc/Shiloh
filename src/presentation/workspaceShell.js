@@ -51,6 +51,7 @@ function renderWorkspaceNavigation({ active, displayName = '', dashboardHref = n
     clientInsightsHref || active === 'clientInsights'
       ? workspaceItem({ key: 'clientInsights', label: 'Client Insights', active: active === 'clientInsights', href: clientInsightsHref })
       : '<span hidden data-workspace-destination="clientInsights">Client Insights</span>',
+    '<span hidden data-workspace-destination="recovery">Client Recovery</span>',
   ].join('');
   const secondary = [
     websiteHref || active === 'website'
