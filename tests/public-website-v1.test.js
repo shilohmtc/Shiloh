@@ -182,20 +182,20 @@ test('home and Contact list the approved Heidelberg town-centre businesses', () 
   }
 });
 
-test('home, booking and contact show the clinic move before their main calls to action', () => {
+test('home, booking and contact show the holiday notice before their main calls to action', () => {
   for (const [html, hero] of [[renderHome(catalogue), 'Feel cared for'], [renderContact(), 'Call or WhatsApp'], [renderBookingPage('27836835433', catalogue), 'Your appointment starts']]) {
-    assert.equal((html.match(/id="clinic-move"/g) || []).length, 1);
-    const notice = html.match(/<section id="clinic-move"[\s\S]*?<\/section>/)[0];
-    assert.match(notice, /aria-labelledby="clinic-move-title"/);
-    assert.match(notice, /Shiloh is moving!/);
-    assert.match(notice, /closed our clinic at 37 Jacobs Street and plan to reopen at 68 Du Preez Street, Heidelberg, in mid to late January 2027/);
-    assert.match(notice, /share the confirmed opening date here/);
+    assert.equal((html.match(/id="holiday-notice"/g) || []).length, 1);
+    const notice = html.match(/<section id="holiday-notice"[\s\S]*?<\/section>/)[0];
+    assert.match(notice, /aria-labelledby="holiday-notice-title"/);
+    assert.match(notice, /Closed for the holiday season/);
+    assert.ok(notice.includes('<p>We’ll share our confirmed reopening date here. Thank you for your support, and happy holidays!</p>'));
+    assert.doesNotMatch(notice, /37 Jacobs Street|68 Du Preez Street|January 2027|relocation|moving/i);
     assert.doesNotMatch(notice, /<a\b/);
     assert.ok(html.indexOf(notice) < html.indexOf(hero));
     assert.doesNotMatch(html.replace(notice, ''), /37 Jacobs Street|Plan your visit|Contact &amp; directions/);
   }
   for (const html of [renderAbout(), renderTreatments(catalogue), renderPrivacy()]) {
-    assert.match(html, /href="\/contact#clinic-move"/);
+    assert.match(html, /href="\/contact#holiday-notice"/);
     assert.doesNotMatch(html, /37 Jacobs Street|Plan your visit|Contact &amp; directions/);
   }
 });
@@ -263,7 +263,7 @@ test('home uses the approved editorial photography without presenting it as the 
   assert.match(html, /\.hero-visual-card\{display:none\}/);
   assert.match(html, /\.category-discovery-grid\{display:flex;flex-wrap:wrap;justify-content:center\}/);
   assert.match(html, /class="site-location-band"/);
-  assert.match(html, /href="#clinic-move"/);
+  assert.match(html, /href="#holiday-notice"/);
   assert.doesNotMatch(html, /assets\/booking\/(?:treatment-room-side|pedicure-side)\.webp/);
 });
 
@@ -435,7 +435,7 @@ test('public pages retain app navigation without the repeated app banner', () =>
     assert.match(html, /href="https:\/\/app\.shilohmtc\.co\.za\/my-shiloh\/"/);
     const footer = html.match(/<footer[\s\S]*?<\/footer>/)[0];
     assert.doesNotMatch(footer, /37 Jacobs Street/);
-    assert.match(html, /href="(?:\/contact)?#clinic-move"/);
+    assert.match(html, /href="(?:\/contact)?#holiday-notice"/);
   }
 });
 

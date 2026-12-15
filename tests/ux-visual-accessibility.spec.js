@@ -1983,7 +1983,7 @@ for (const viewport of [
       }
 
       if (name === 'home') {
-        await expect(surface.getByRole('region', { name: 'Shiloh is moving!' })).toContainText('68 Du Preez Street');
+        await expect(surface.getByRole('region', { name: 'Closed for the holiday season' })).toContainText('We’ll share our confirmed reopening date here. Thank you for your support, and happy holidays!');
         await expect(surface.locator('[data-public-service-discovery]')).toBeVisible();
         await expect(surface.locator('[data-google-reviews]')).toBeVisible();
         await expect(surface.locator('[data-reviews-rail], .review-card, .reviews-controls')).toHaveCount(0);
