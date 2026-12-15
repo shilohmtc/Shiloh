@@ -427,7 +427,9 @@ function createMyShilohPushService({
         id: Number(row.id),
         category: row.category,
         title: row.title,
-        body: row.body,
+        // Request reasons belong in the authenticated inbox, never the lock-screen preview.
+        body: /^appointment-cancellation:\d+:request$/.test(row.event_key)
+          ? 'Open My Shiloh to see the reason.' : row.body,
         createdAt: row.created_at,
         targetPath: safeTargetPath(row.target_path),
       })),

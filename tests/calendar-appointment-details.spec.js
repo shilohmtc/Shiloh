@@ -69,3 +69,35 @@ test('queued close cannot refocus the previous booking before keyboard reopening
  await expect(next).toBeFocused();await page.keyboard.press('Enter');
  await expect(page.locator('[data-details-title]')).toHaveText('Appointment #1');
 });
+
+for(const width of [390,1180])test('confirm pending cancellation and automatic WhatsApp status at '+width,async({page},info)=>{
+ await page.setViewportSize({width,height:844});
+ await setup(page,{pending:true});
+ await page.addScriptTag({content:require('../src/presentation/calendarOperationalMutationsUx').calendarOperationalMutationsClientScript()});
+ await page.route('**/staff-auth/csrf',route=>route.fulfill({json:{csrfToken:'fixture'}}));
+ const writes=[];
+ await page.route('**/appointments/1/cancel',route=>{
+   writes.push(route.request().postDataJSON());
+   return route.fulfill({json:{appointmentId:1,status:'cancelled',message:'Reason: Clinic closed.',whatsapp:'accepted'}});
+ });
+ await page.locator('[data-event-id="appointment-1"]').first().press('Enter');
+ const dialog=page.locator('[data-appointment-details-dialog]');
+ await expect(dialog.locator('[data-details-whatsapp]')).toBeVisible();
+ await dialog.getByText('Cancel appointment',{exact:true}).click();
+ await dialog.getByText('Keep appointment').click();
+ await dialog.getByText('Cancel appointment',{exact:true}).click();
+ await dialog.getByText('Confirm cancellation').click();
+ expect(writes).toHaveLength(0);
+ await dialog.getByLabel('Who is cancelling?').selectOption('clinic');
+ await dialog.getByLabel('Reason shown to the client').fill('Clinic closed.');
+ await expect(dialog.getByText('Confirm cancellation')).toBeVisible();
+ expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+ const audit=await new AxeBuilder({page}).include('[data-appointment-details-dialog]').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
+ expect(audit.violations.filter(v=>['serious','critical'].includes(v.impact))).toEqual([]);
+ await page.screenshot({path:info.outputPath('cancel-'+width+'.png')});
+ await dialog.getByText('Confirm cancellation').click();
+ await expect(dialog.getByText('WhatsApp accepted the message. Delivery is not confirmed.')).toBeVisible();
+ expect(writes).toHaveLength(1);
+ expect(writes[0].pendingRequest.initiator).toBe('clinic');
+ expect(writes[0].reason).toBe('Clinic closed.');
+});

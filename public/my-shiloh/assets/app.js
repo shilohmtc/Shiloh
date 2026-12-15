@@ -966,6 +966,32 @@
     } finally {button.disabled=false;}
   }));
 
+  function showCancellationChoice(choice,mobile) {
+    const panel = document.querySelector('[data-cancellation-whatsapp]');
+    if (!panel) return;
+    panel.hidden = !choice || !mobile || typeof choice.enabled !== 'boolean' || !/^[a-f0-9]{64}$/.test(choice.revision);
+    if (panel.hidden) return;
+    const button = panel.querySelector('[data-cancel-choice]');
+    const status = panel.querySelector('[data-cancel-status]');
+    panel.querySelector('[data-cancel-mobile]').textContent = mobile;
+    button.textContent = choice.enabled ? 'Turn off WhatsApp cancellations' : 'Send me cancellation notices on WhatsApp';
+    button.disabled = false;
+    button.onclick = async () => {
+      button.disabled = true;
+      status.textContent = 'Saving…';
+      try {
+        const response = await postJson('/my-shiloh/api/profile/cancellation-whatsapp',
+          {enabled:!choice.enabled,revision:choice.revision},{'x-shiloh-csrf-token':await freshCsrfToken()});
+        const result = await response.json();
+        if (!response.ok || result.choice?.enabled !== !choice.enabled) throw new Error();
+        showCancellationChoice(result.choice,mobile);
+        status.textContent = result.choice.enabled ? 'WhatsApp cancellation notices are on.' : 'WhatsApp cancellation notices are off.';
+      } catch (_) {
+        status.textContent = 'Could not confirm your choice. Refresh your profile and check again.';
+      }
+    };
+  }
+
   async function loadClientProfile() {
     if (!clientProfileForm || appFrame?.dataset.clientAuthenticated !== 'true') return;
     setClientProfileBusy(true);
@@ -980,6 +1006,7 @@
       if (!response.ok || !renderClientProfile(data.profile)) {
         throw new Error(data.error || 'Your personal details could not be loaded.');
       }
+      showCancellationChoice(data.cancellationWhatsApp,data.profile.mobile);
       if (!initialProfileChecked && !window.location.hash && !data.profile.dobRequestNeeded && (!data.profile.name || !data.profile.dateOfBirth || !data.profile.gender)) activateView('profile');
       initialProfileChecked = true;
     } catch (error) {

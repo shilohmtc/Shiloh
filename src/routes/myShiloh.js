@@ -121,6 +121,7 @@ function createMyShilohRouter({
   voucherService = createGiftVoucherService({ db: pool }),
   rewardsService = createShilohRewardsService({ db: pool }),
   profileService = createMyShilohProfileService({ db: pool }),
+  cancellationPreference = (session, options) => require('../services/requestCancellationPreference').preference(pool,session,options),
   bookingHistoryVisibilityService = createMyShilohBookingHistoryVisibilityService({ db: pool }),
   welcomeVoucherService = createMyShilohWelcomeVoucherService({ db: pool }),
   problemReportService = createProblemReportService({ db: pool }),
@@ -940,6 +941,22 @@ function createMyShilohRouter({
     }
   });
 
+  const cancellationAvailable = Boolean(require('../services/requestCancellationTemplate').configuration(env));
+  router.post('/my-shiloh/api/profile/cancellation-whatsapp', sameOrigin, requireSession, requireCsrf, async (req,res,next) => {
+    try {
+      setNoStoreJson(res);
+      if (typeof req.body?.enabled !== 'boolean' || !/^[a-f0-9]{64}$/.test(req.body?.revision || '') ||
+          Object.keys(req.body).some(key => !['enabled','revision'].includes(key))) {
+        return res.status(422).json({error:'Check your choice and try again.'});
+      }
+      const saved = await cancellationPreference(req.myShilohClientSession,{
+        enabled:req.body.enabled,revision:req.body.revision,available:cancellationAvailable,
+      });
+      if (!saved) return res.status(409).json({error:'Refresh your profile to check your verified number.'});
+      return res.json({choice:saved});
+    } catch(error) { return next(error); }
+  });
+
   router.get('/my-shiloh/api/profile', requireSession, async (req, res, next) => {
     try {
       setNoStoreJson(res);
@@ -947,7 +964,13 @@ function createMyShilohRouter({
         crmV2ClientId: req.myShilohClientSession.crmV2ClientId,
       });
       if (!profile) return res.status(404).json({ error: 'Your profile is unavailable', requestId: req.id });
-      return res.status(200).json({ profile });
+      let choice;
+      if (cancellationAvailable || env.SHILOH_REQUEST_CANCEL_WHATSAPP_ENABLED !== undefined) {
+        try { choice = await cancellationPreference(req.myShilohClientSession); }
+        catch (_) { /* A preference outage must not prevent normal profile access. */ }
+      }
+      return res.status(200).json({ profile, ...(choice && (cancellationAvailable || choice.enabled)
+        ? {cancellationWhatsApp:choice} : {}) });
     } catch (error) {
       return next(error);
     }

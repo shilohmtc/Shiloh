@@ -1,0 +1,14 @@
+{
+  "name": "shiloh_request_cancelled_v1",
+  "language": "en",
+  "category": "UTILITY",
+  "components": [
+    {
+      "type": "BODY",
+      "text": "Your Shiloh appointment request for {{1}} at {{2}} has been cancelled.\n\nReason: {{3}}\n\nPlease contact Shiloh Reception if you have any questions.",
+      "example": {
+        "body_text": [["5 January 2027", "10:00", "The clinic is closed for the holidays."]]
+      }
+    }
+  ]
+}

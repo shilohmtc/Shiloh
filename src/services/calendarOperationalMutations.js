@@ -280,6 +280,10 @@ function createCalendarOperationalMutationService({
     if (['pending', 'awaiting_client_confirmation'].includes(String(appointment.booking_request_status || ''))) {
       throw mutationError('CALENDAR_OPERATION_BOOKING_REQUEST_UNRESOLVED', 'Resolve this client booking request in Shiloh Workspace before changing its canonical appointment.');
     }
+    requireCurrentAppointment(appointment, expectedRevision);
+  }
+
+  function requireCurrentAppointment(appointment, expectedRevision) {
     if (!MUTABLE_APPOINTMENT_STATUSES.has(String(appointment.status || ''))) {
       throw mutationError('CALENDAR_OPERATION_APPOINTMENT_FINAL', 'Only scheduled or confirmed appointments may be changed here.');
     }
@@ -490,7 +494,13 @@ function createCalendarOperationalMutationService({
     });
   }
 
-  async function cancel({ adminId, appointmentId, expectedRevision, confirmation, reason, requestId }) {
+  async function cancel({ adminId, appointmentId, expectedRevision, confirmation, reason, requestId, pendingRequest }) {
+    const pending = pendingRequest !== undefined;
+    if (pending && (!['client', 'clinic'].includes(pendingRequest?.initiator)
+      || typeof reason !== 'string' || !reason.trim() || reason.length > 120
+      || /[\x00-\x1f\x7f]/.test(reason) || !pendingRequest.revision)) {
+      throw mutationError('CALENDAR_OPERATION_CANCELLATION_CONFIRMATION', 'Choose who cancelled and enter a short reason for the client.');
+    }
     const id = positiveId(appointmentId, 'CALENDAR_OPERATION_APPOINTMENT_INVALID');
     const expected = exactRevision(expectedRevision);
     const confirmedGroupId = confirmation?.linkedGroupId == null
@@ -510,15 +520,53 @@ function createCalendarOperationalMutationService({
       requestId,
       fingerprintPayload: {
         appointmentId: id, expectedRevision: expected, reason: clean(reason),
+        ...(pending ? { pendingRequest } : {}),
         ...(confirmedGroupId ? { linkedGroupId: confirmedGroupId } : {}),
       },
       execute: async (client, operator, request) => {
         const groupId = await lockBookingPaymentScope(client, id);
         const context = await appointmentContext(client, id);
         requireAppointmentAuthority(operator, context);
-        requireMutableAppointment(context.appointment, expected);
+        let row;
+        if (pending) {
+          const approval = require('./clientBookingApproval');
+          if (!approval.operatorCanResolve(operator, {})) {
+            throw mutationError('CALENDAR_OPERATION_FORBIDDEN', 'Booking request authority is required.');
+          }
+          requireCurrentAppointment(context.appointment, expected);
+          row = await approval.loadRequest(client, id, true);
+          if (groupId != null || context.appointment.booking_request_status !== 'pending'
+            || row?.status !== 'pending' || row.couples_group_id || !approval.requestSnapshotMatches(row)
+            || revisionOf(row.updated_at) !== pendingRequest.revision
+            || row.current_client_id != null || !row.current_active_crm_v2_client_id
+            || String(row.current_active_crm_v2_client_id) !== String(row.current_crm_v2_client_id)) {
+            throw mutationError('CALENDAR_OPERATION_STALE_REVISION', 'Reload Calendar and check the request and client before cancelling.');
+          }
+          const routing = require('./workspaceBookingRequestRouting');
+          try { await routing.requireRoutingAuthority(client, operator, id); }
+          catch (error) {
+            if (!(error instanceof routing.BookingRequestRoutingError)) throw error;
+            throw mutationError('CALENDAR_OPERATION_FORBIDDEN', 'Current Reception authority cannot cancel this request.');
+          }
+          const decision = await client.query(
+            `UPDATE appointment_booking_approvals SET status='declined',decided_at=NOW(),
+              decided_by_admin_id=$2,decision_note=$3,updated_at=NOW()
+              WHERE appointment_id=$1 AND status='pending' RETURNING appointment_id`,
+            [id, operator.id, 'request_cancelled_by_' + pendingRequest.initiator]);
+          if (decision.rowCount !== 1) throw mutationError('CALENDAR_OPERATION_STALE_REVISION', 'Reload the request.');
+        } else {
+          requireMutableAppointment(context.appointment, expected);
+        }
         if ((groupId == null ? null : Number(groupId)) !== confirmedGroupId) {
           throw mutationError('CALENDAR_OPERATION_CANCELLATION_CONFIRMATION', 'The booking links changed. Reload Calendar and confirm this appointment again.');
+        }
+        let cancellationPermission;
+        if (pending && require('./requestCancellationTemplate').configuration(process.env)) {
+          const { optedIn, latestId } = require('./requestCancellationPreference');
+          const consent = await client.query(`SELECT (${latestId})::text AS id FROM crm_v2_clients c
+            WHERE c.id=$1 AND c.normalized_mobile=$2 AND ${optedIn} FOR UPDATE OF c`,
+            [row.current_active_crm_v2_client_id,row.requested_client_phone]);
+          cancellationPermission = consent.rows[0]?.id;
         }
         const cancelled = await cancelCanonicalAppointmentInTransaction(client, {
           appointmentId: id,
@@ -527,12 +575,28 @@ function createCalendarOperationalMutationService({
           expectedRevision: expected,
           allowedStatuses: [...MUTABLE_APPOINTMENT_STATUSES],
           auditAction: 'calendar.appointment_cancelled',
-          auditMetadata: request,
+          auditMetadata: pending ? { ...request, cancelledBy: pendingRequest.initiator, cancellationPermission } : request,
           linkedGroupId: groupId,
         });
         if (cancelled.status === 'not_found') throw mutationError('CALENDAR_OPERATION_APPOINTMENT_NOT_FOUND', 'The canonical appointment no longer exists.');
         if (cancelled.status !== 'cancelled') throw mutationError('CALENDAR_OPERATION_STALE_REVISION', 'The appointment changed before cancellation.');
         const revision = revisionOf(cancelled.appointment.updated_at);
+        if (pending) {
+          const when = new Intl.DateTimeFormat('en-ZA', {
+            timeZone: 'Africa/Johannesburg', dateStyle: 'medium', timeStyle: 'short',
+          }).format(new Date(row.current_starts_at));
+          const who = pendingRequest.initiator === 'client' ? 'At your request, we' : 'We';
+          const message = who + ' cancelled your Shiloh appointment request for ' + when + '. Reason: ' + clean(reason);
+          const clientId = Number(row.current_active_crm_v2_client_id);
+          const push = require('./myShilohPush').createMyShilohPushService({ db: client });
+          const notice = await push.queueNotification({
+            crmV2ClientId: clientId, category: 'appointment', title: 'Appointment request cancelled',
+            eventKey: 'appointment-cancellation:' + id + ':request', body: message,
+            targetPath: '/my-shiloh/#bookings', deferWake: true,
+          });
+          if (!notice.queued) throw mutationError('CALENDAR_OPERATION_STALE_REVISION', 'Could not save the client update. Refresh Calendar.');
+          return { status: 'cancelled', appointmentId: id, revision, message, wakeClientId: clientId };
+        }
         return { status: 'cancelled', appointmentId: id, revision };
       },
     });

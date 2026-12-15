@@ -107,6 +107,7 @@ function aggregateAppointments(rows, permittedStaffIds) {
         })) : [],
         revision: row.updated_at ? new Date(row.updated_at).toISOString() : null,
         bookingRequestState: row.booking_request_status || null,
+        requestRevision: row.request_app_client && row.request_updated_at ? new Date(row.request_updated_at).toISOString() : null,
         bookingProposalExpiresAt: row.booking_proposal_expires_at || null,
         appointmentGroupId: row.appointment_group_id || null,
         appointmentGroupType: row.appointment_group_type || null,
@@ -275,6 +276,8 @@ function createSchedulingEngine({
     const appointmentResult = await query(`/* SchedulingTimeline:appointments */
       SELECT a.id AS appointment_id,
              a.starts_at, a.ends_at, a.status, a.source AS record_source, a.updated_at,
+             aba.updated_at AS request_updated_at,
+             (a.client_id IS NULL AND a.crm_v2_client_id IS NOT NULL) AS request_app_client,
              aba.status AS booking_request_status,aba.proposal_expires_at AS booking_proposal_expires_at,
              agm.group_id AS appointment_group_id,ag.group_type AS appointment_group_type,
              agm.guest_position AS appointment_group_position,

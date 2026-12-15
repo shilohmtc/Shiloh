@@ -294,7 +294,22 @@ function createCalendarOperationalMutationRouter({
         confirmation: req.body?.confirmation,
         reason: req.body?.reason,
         requestId: req.body?.requestId,
+        ...(req.body?.pendingRequest !== undefined ? { pendingRequest: req.body.pendingRequest } : {}),
       });
+      if (req.body?.pendingRequest !== undefined) {
+        // The authenticated inbox entry committed with the cancellation. Never send
+        // an additional generic cancellation template or wake on a replay.
+        let whatsapp = 'unavailable';
+        if (result.wakeClientId) {
+          if (req.app.locals.notifyBookingCancellation) {
+            try { whatsapp = await req.app.locals.notifyBookingCancellation(result.appointmentId, result.wakeClientId); }
+            catch (_) { whatsapp = 'unconfirmed'; }
+          }
+          try { await require('../services/myShilohPush').defaultPushService.wakeClient(result.wakeClientId); }
+          catch (_) { logger.warn({ appointmentId: result.appointmentId }, 'Cancellation inbox saved but wake failed'); }
+        }
+        return res.status(200).json({ status: result.status, appointmentId: result.appointmentId, message: result.message, whatsapp });
+      }
       let customerNotification;
       try {
         customerNotification = await customerChangeNotificationService.queueCustomerChangeNotification(
