@@ -325,8 +325,9 @@ function renderDashboardPage(model, { staffAccessScriptPath = '/calendar/staff/c
   const finalizationQueue = finalizationCards ? `<div class="attention-queue" data-dashboard-attention-queue>${finalizationCards}</div>` : '';
   const holidayCards = holidayDecisions.map(item => `<div class="booking-request" data-dashboard-holiday-decision><strong>${escapeHtml(item.holidayName)}</strong><p class="request-note">${escapeHtml(item.exceptionDate)} · Clinic hours decision needed</p><div class="request-actions"><a data-workspace-action="secondary" class="button" href="${escapeHtml(item.href)}">Set holiday hours</a></div></div>`).join('');
   const deposits = depositQueuePanel(model.depositQueue);
-  const hasAttention = Boolean(bookingProblems || holidayCards || requestCards || finalizationSummary || finalizationQueue);
-  const attention = hasAttention ? `${bookingProblems}${holidayCards}${requestCards}${finalizationSummary}${finalizationQueue}` : '';
+  const recovery = model.recovery ? '<a class="button" href="/calendar/workspace/recovery">Client recovery &amp; follow-ups · ' + (model.recovery.unavailable?'Unavailable':Number(model.recovery.due)+' due') + '</a>' : '';
+  const hasAttention = Boolean(recovery || bookingProblems || holidayCards || requestCards || finalizationSummary || finalizationQueue);
+  const attention = hasAttention ? `${bookingProblems}${holidayCards}${requestCards}${finalizationSummary}${finalizationQueue}${recovery}` : '';
   const carryOver = model.carryOver || [];
   const unfinishedPanel = `<section class="panel carryover-panel" data-dashboard-carryover-panel id="dashboard-unfinished" tabindex="-1"><header class="panel-head"><div><span class="eyebrow">Carry-over</span><h2>Unfinished visits</h2><p class="truth-note">Past visits stay here until they are recorded as Completed or No-show.</p></div>${carryOver.length ? `<span class="summary-pill attention">${carryOver.length}</span>` : ''}</header><p class="operation-status" data-dashboard-section-status role="status" tabindex="-1"></p>${carryOverBody(model)}</section>`;
   const activity = (model.recentActivity || []).map((item) => activityItem(item, model)).join('') || '<div class="empty">No completed or no-show visits are recorded today yet.</div>';
