@@ -131,6 +131,19 @@ function createWorkspaceOperationalRouter({
   });
   router.use(requireSession);
 
+  const recoveryUx=require('../presentation/workspaceRecoveryUx');
+  router.get('/recovery.js',(_req,res)=>res.type('application/javascript').send(recoveryUx.script()));
+  router.get('/recovery',async(req,res)=>{
+    try { return res.type('html').send(recoveryUx.renderRecovery(await dashboardService.recovery(req.staffBrowserSession,req.query))); }
+    catch(error){return res.status(error.recoveryStatus||error.httpStatus||503).send('Follow-ups unavailable. Return to Dashboard and refresh.');}
+  });
+  router.post('/recovery',sameOrigin,requireCsrf,async(req,res)=>{
+    try {
+      await dashboardService.recovery(req.staffBrowserSession,null,req.body);
+      return res.json({saved:true});
+    }catch(error){return res.status(error.recoveryStatus||error.httpStatus||503).json({saved:false});}
+  });
+
   router.get('/client.js', (_req, res) => {
     return res.status(200).type('application/javascript').send(dashboardClientScript() + '\n' + planningRequestClientScript() + '\n' + couplesEnquiryClientScript() + '\n' + depositQueueClientScript() + '\n' + bookingProblemsClientScript());
   });
@@ -182,7 +195,7 @@ function createWorkspaceOperationalRouter({
         sessionPrincipal: req.staffBrowserSession.accountPrincipal || null,
       });
       // An unavailable queue cannot truthfully become zero (or a partial total).
-      if (model.bookingProblems?.unavailable) return res.sendStatus(503);
+      if (model.recovery?.unavailable || model.bookingProblems?.unavailable) return res.sendStatus(503);
       return res.json({ count: workspaceDashboardAttention(model).count });
     } catch (error) {
       return res.sendStatus(dashboardSafeError(error).status);

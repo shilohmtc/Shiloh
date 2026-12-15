@@ -7,7 +7,7 @@ function workspaceDashboardAttention(model) {
   const carryOver = new Set((model.carryOver || []).map(visitKey));
   const exceptionalFinalization = (model.awaitingFinalization || [])
     .filter(item => !today.has(visitKey(item)) && !carryOver.has(visitKey(item)));
-  const count = exceptionalFinalization.length + (model.bookingRequests || []).length
+  const count = (Number(model.recovery?.due)||0) + exceptionalFinalization.length + (model.bookingRequests || []).length
     + (model.planningRequests || []).length + (model.rescheduleRequests || []).length
     + (model.holidayDecisions || []).length + (Number(model.bookingProblems?.pendingCount) || 0);
   return { exceptionalFinalization, count };

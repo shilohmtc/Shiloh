@@ -210,6 +210,7 @@ function createWorkspaceDashboardService({
   backlogService = NO_DASHBOARD_BACKLOG,
   holidayAttentionService = NO_HOLIDAY_ATTENTION,
   depositAttentionService = { async list() { return null; } },
+  recoveryService = null,
   bookingProblemService = { async listForDashboard() { return null; } },
 } = {}) {
   if (!calendarService || typeof calendarService.buildModel !== 'function') {
@@ -305,6 +306,7 @@ function createWorkspaceDashboardService({
     const depositQueue = await projectDeposits(principal, now);
     const bookingProblems = await bookingProblemService.listForDashboard({ adminId });
     return {
+      ...(recoveryService?{recovery:await recoveryService.dashboard(principal)}:{}),
       depositQueue,
       ...(bookingProblems ? { bookingProblems } : {}),
       generatedAt: now.toISOString(),
@@ -415,7 +417,16 @@ function createWorkspaceDashboardService({
     return planningRequestService.appointmentsForRequest({ principal, id:requestId });
   }
 
-  return { buildModel, depositQueue, finalizeVisit, resolveBookingRequest, resolveRescheduleRequest, resolvePlanningRequest, planningAppointments, completeCouplesEnquiry };
+  async function recovery(session, query, input) {
+    const {principal}=await resolveAuthority(session.adminId,session.viewer,session.accountPrincipal);
+    if(!recoveryService?.eligible(principal)) throw new WorkspaceDashboardError('FORBIDDEN','Unavailable',403);
+    const service=recoveryService.createRecovery();
+    if(!query) return service.save(principal.id,input);
+    const filter=['open','due','mine','reopening','history'].includes(query.list)?query.list:'open';
+    return service.list(principal,filter,/^[1-9]\d{0,5}$/.test(query.page)?Number(query.page):1);
+  }
+
+  return { recovery, buildModel, depositQueue, finalizeVisit, resolveBookingRequest, resolveRescheduleRequest, resolvePlanningRequest, planningAppointments, completeCouplesEnquiry };
 }
 
 const service = createWorkspaceDashboardService({
@@ -424,6 +435,7 @@ const service = createWorkspaceDashboardService({
   backlogService: workspaceDashboardBacklog,
   holidayAttentionService: workspaceHolidayAttention,
   depositAttentionService: workspaceDepositAttention,
+  recoveryService:require('./workspaceRecovery'),
   bookingProblemService:bookingSubmissionIncidents,
 });
 

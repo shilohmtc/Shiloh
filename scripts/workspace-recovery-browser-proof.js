@@ -1,0 +1,60 @@
+'use strict';
+const fs=require('node:fs');
+const assert=require('node:assert/strict');
+const {chromium}=require('playwright');
+const {AxeBuilder}=require('@axe-core/playwright');
+const {renderDashboardPage}=require('../src/presentation/workspaceDashboardUx');
+
+async function main(){
+  const dir=process.env.RECOVERY_SYNTHETIC_DIR;
+  assert(dir,'Run the synthetic PostgreSQL proof with a temporary output directory first.');
+  const pageHtml=fs.readFileSync(dir+'/index.html','utf8');
+  const script=fs.readFileSync(dir+'/recovery.js','utf8');
+  const dashboard=renderDashboardPage({requestedDateKey:'2026-12-15',operationalDateKey:'2026-12-15',
+    generatedAt:'2026-12-15T00:00:00Z',displayName:'Synthetic lead',mode:'owner_overview',calendar:{timeline:{staff:[]}},
+    appointments:[],carryOver:[],recentActivity:[],awaitingFinalization:[],recovery:{due:1}});
+  const browser=await chromium.launch({executablePath:process.env.RECOVERY_BROWSER_PATH});
+  try {
+    for(const width of [390,1360]){
+      const context=await browser.newContext({viewport:{width,height:900}});
+      const page=await context.newPage();
+      const saves=[];
+      await context.route('**/*',route=>{
+        const req=route.request();
+        const url=new URL(req.url());
+        if(url.origin!=='https://synthetic.invalid')return route.abort();
+        if(url.pathname==='/calendar/workspace')return route.fulfill({contentType:'text/html',body:dashboard});
+        if(url.pathname==='/calendar/workspace/recovery.js')return route.fulfill({contentType:'text/javascript',body:script});
+        if(url.pathname==='/calendar/staff-auth/csrf')return route.fulfill({json:{csrfToken:'fixture'}});
+        if(url.pathname==='/calendar/workspace/recovery'){
+          if(req.method()==='GET')return route.fulfill({contentType:'text/html',body:pageHtml});
+          assert.equal(req.headers()['x-shiloh-csrf-token'],'fixture');
+          saves.push(req.postDataJSON());
+          return route.fulfill({status:409,json:{saved:false}});
+        }
+        return route.abort();
+      });
+      page.setDefaultTimeout(6000);
+      await page.goto('https://synthetic.invalid/calendar/workspace');
+      await page.getByRole('link',{name:/Client recovery/}).click();
+      const card=page.getByRole('article').first();
+      await card.getByText('Update follow-up').click();
+      await card.getByLabel('Outcome').selectOption('later');
+      await card.getByLabel('Reminder date').fill('2030-01-08');
+      await card.getByLabel('Staff note').fill('Call after reopening');
+      await page.evaluate(()=>window.scrollTo(0,0));
+      await page.screenshot({path:dir+'/recovery-'+width+'.png',fullPage:true});
+      await card.getByRole('button',{name:'Save follow-up'}).click();
+      await card.getByText(/Could not confirm/).waitFor();
+      assert.equal(saves.length,1);
+      assert.equal(saves[0].history,'1');
+      assert.equal(saves[0].reminder,'2030-01-08');
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      const axe=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
+      assert.deepEqual(axe.violations.map(v=>[v.id,v.nodes[0]?.target]),[]);
+      await context.close();
+      console.log('Passed Dashboard to recovery at '+width);
+    }
+  }finally{await browser.close();}
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});
