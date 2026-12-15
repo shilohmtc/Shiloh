@@ -93,6 +93,11 @@ async function main() {
     assert.equal(resolved.counts.history,2);
     assert.equal(resolved.items.find(i=>i.state==='waived').log[0].note,'');
     assert.equal((await db.query('SELECT count(*) FROM appointment_status_history')).rows[0].count,'5');
+    if(process.env.RECOVERY_SYNTHETIC_DIR){
+      const example=resolved.items.find(i=>i.state==='rebooked');
+      Object.assign(example,{replacement_id:779,canWaiveReplacement:true});
+      fs.writeFileSync(process.env.RECOVERY_SYNTHETIC_DIR+'/resolved.html',renderRecovery(resolved));
+    }
     console.log('Recovery PostgreSQL proof passed');
   }finally{
     await db.end();

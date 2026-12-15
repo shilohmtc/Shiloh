@@ -26,7 +26,15 @@ function card(item,model) {
     ${model.values?'<p>'+deposit(item.deposit)+'</p>':''}
     <p>${states[item.state]} · ${escape(assignee?.display_name||(owner?'Reassign staff':'Unassigned'))}
     ${item.replacement_id?' · Booking #'+item.replacement_id:''}</p>
-    ${item.canWaiveReplacement?`<a href="/calendar/payments/appointments/${item.replacement_id}?recovery=${item.history_id}#deposit-waiver">Waive deposit for #${item.replacement_id}</a>`:''}
+    ${item.canWaiveReplacement?`<div data-recovery-deposit="${escape(item.replacement_id)}" data-history="${escape(item.history_id)}">
+      <button type="button">Waive deposit for #${escape(item.replacement_id)}</button>
+      <p role="status"></p>
+      <div hidden>
+        <p>This may confirm the replacement booking. Treatment charges, payments and cancellation history stay unchanged.</p>
+        <label><input type="checkbox"> I confirm the deposit waiver for this replacement booking.</label>
+        <button type="button" disabled>Confirm deposit waiver</button>
+        <button type="button">Keep deposit</button>
+      </div></div>`:''}
     ${item.log.length?`<details><summary>Follow-up history (${item.log.length})</summary>${item.log.map(e=>`<p>${date(e.created_at)} · ${escape(e.display_name)} · ${states[e.state]}<br>${escape(e.note)}</p>`).join('')}</details>`:''}
     ${closed?'':`<div class="row">${contact}${model.canBook?`<a href="/calendar/book?client=${item.client_id}">Reschedule</a>`:''}</div>
     ${item.matches.length?'<p><strong>Possible rebooking</strong> · Check the appointment before contacting this client.</p>':''}
@@ -74,6 +82,62 @@ function renderRecovery(model) {
   <script src="${root}.js"></script></body></html>`;
 }
 function recoveryClient() {
+  for(const panel of document.querySelectorAll('[data-recovery-deposit]')){
+    const [review,confirm,cancel]=panel.querySelectorAll('button');
+    const box=panel.querySelector('input'),details=panel.querySelector('div'),status=panel.querySelector('[role=status]');
+    const id=panel.dataset.recoveryDeposit,url='/calendar/payments/appointments/'+id;
+    let decision;
+    box.onchange=()=>{confirm.disabled=!box.checked;};
+    cancel.onclick=()=>{
+      decision=null;
+      details.hidden=true;
+      box.checked=false;
+      confirm.disabled=true;
+      status.textContent='';
+      review.disabled=false;
+      review.focus();
+    };
+    review.onclick=async()=>{
+      review.disabled=true;
+      status.textContent='Checking deposit…';
+      try{
+        const response=await fetch(url+'/state',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(15000)});
+        if(!response.ok)throw Error();
+        const model=await response.json(),subject=model.subject,req=model.deposit?.requirement,members=model.deposit?.scope?.members;
+        const due=Number(req?.required_amount)-Number(req?.net_paid||0);
+        if(!model.authority?.canWaiveDeposit||subject.final||subject.groupId||model.priceReview||model.paymentReview||
+           model.deposit?.applicable!==true||req?.state!=='awaiting'||!(due>0)||!req.id||!subject.pricingRevision||
+           members?.length!==1||String(members[0].appointmentId)!==id||String(subject.appointmentId)!==id)throw Error();
+        decision={operationId:crypto.randomUUID(),recoveryHistory:panel.dataset.history,requirementId:String(req.id),
+          expectedRevision:subject.pricingRevision,confirmed:true};
+        status.textContent='Booking #'+id+' · '+members[0].clientName+' · '+members[0].serviceName+' · Deposit due R'+due.toFixed(2);
+        details.hidden=false;
+        box.focus();
+      }catch{
+        status.textContent='Could not verify an eligible replacement deposit. Check the booking in Payments.';
+        review.disabled=false;
+      }
+    };
+    confirm.onclick=async()=>{
+      if(!decision||!box.checked||confirm.disabled)return;
+      confirm.disabled=cancel.disabled=box.disabled=true;
+      status.textContent='Recording deposit waiver…';
+      try{
+        const post=(path,data,headers={})=>fetch(path,{method:'POST',cache:'no-store',credentials:'same-origin',
+          headers:{'Content-Type':'application/json',Accept:'application/json',...headers},body:JSON.stringify(data),signal:AbortSignal.timeout(15000)});
+        const csrf=await post('/calendar/staff-auth/csrf',{});
+        const token=(await csrf.json()).csrfToken;
+        if(!csrf.ok||!token)throw Error();
+        const result=await post(url+'/deposit/waive',decision,{'X-Shiloh-CSRF-Token':token});
+        if(result.status!==201||!result.headers.get('content-type')?.includes('application/json'))throw Error();
+        status.textContent='Deposit waived for booking #'+id+'.';
+        review.hidden=true;
+      }catch{
+        status.textContent='Could not confirm this waiver. Check Payments before trying again.';
+      }
+      details.hidden=true;
+    };
+  }
   for(const form of document.forms) {
     function update(){
       for(const label of form.querySelectorAll('[data-when]')){
