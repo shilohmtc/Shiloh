@@ -700,3 +700,47 @@ test('a combined appointment edit refuses missing reassignment authority or an u
     assert.ok(!fake.calls.some(({ sql }) => sql.startsWith('UPDATE ')));
   }
 });
+
+test('explicit pending cancellation saves one addressed inbox reason atomically and preserves ordinary guards', async () => {
+  const row = {
+    status:'pending', appointment_status:'scheduled', updated_at:REVISION, current_active_crm_v2_client_id:81,
+    ...Object.fromEntries(['requested','current'].flatMap(prefix => Object.entries({
+      staff_ids:[1], service_ids:[25], crm_v2_client_id:81, location_id:1, staff_id:1, service_id:25,
+      starts_at:FUTURE_START, ends_at:FUTURE_END, revision:REVISION,
+    }).map(([key,value])=>[prefix+'_'+key,value]))),
+  };
+  const input = {adminId:71,appointmentId:592,expectedRevision:REVISION,requestId:'pending_request_592',
+    confirmation:{confirmed:true,appointmentId:592,revision:REVISION},
+    pendingRequest:{initiator:'clinic',revision:REVISION},reason:'Clinic closed for the holidays.'};
+  for(const scenario of ['clinic','client','blank','stale','wrong client','forbidden','linked','queue failure','approved','other team']){
+    const base=appointmentHandler({bookingRequestStatus:'pending',groupId:scenario==='linked'?78:null});
+    const fake=fakeDatabase(async(sql,params)=>{
+      if(sql.includes('SELECT aba.appointment_id,aba.approver_staff_id'))return result([{appointment_id:592,team_id:4,requested_staff_ids:[1]}]);
+      if(sql.includes('FROM booking_request_coordination_scopes'))return result([{scope_kind:'team',team_id:5}]);
+      if(sql.includes('SELECT aba.*'))return result([{...row,
+        ...(scenario==='stale'?{updated_at:NEXT_REVISION}:{}),
+        ...(scenario==='wrong client'?{current_crm_v2_client_id:92}:{}),
+        ...(scenario==='approved'?{status:'approved'}:{})}]);
+      if(sql.startsWith('UPDATE appointment_booking_approvals'))return result([{appointment_id:592}]);
+      if(sql.startsWith('INSERT INTO my_shiloh_push_notifications'))return result(scenario==='queue failure'?[]:[{id:4}]);
+      return base(sql,params);
+    },{admin:scenario==='other team'?adminRow({business_role:'business_admin'}):scenario==='forbidden'?adminRow({permissions:{...adminRow().permissions,'booking_requests:manage':false}}):adminRow()});
+    const service=createCalendarOperationalMutationService({db:fake.db});
+    const call=()=>service.cancel({...input,...(scenario==='blank'?{reason:' '}:{}),
+      ...(scenario==='client'?{pendingRequest:{...input.pendingRequest,initiator:'client'},reason:'Change of plans.'}:{})});
+    if(['client','clinic'].includes(scenario)){
+      const saved=await call();
+      assert.equal(saved.status,'cancelled');
+      const notices=fake.calls.filter(c=>c.sql.startsWith('INSERT INTO my_shiloh_push_notifications'));
+      assert.equal(notices.length,1);
+      assert.equal(notices[0].params[0],81);
+      assert.match(notices[0].params[4],scenario==='client'?/At your request.*Change of plans/:/Clinic closed/);
+      assert.ok(fake.calls.some(c=>c.sql.includes("SET status='declined'")));
+      assert.ok(fake.calls.some(c=>c.sql==='COMMIT'));
+    }else{
+      await assert.rejects(call(),/reason|Reload|authority|client update/);
+      assert.ok(!fake.calls.some(c=>c.sql==='COMMIT'));
+      if(scenario==='queue failure')assert.ok(fake.calls.some(c=>c.sql==='ROLLBACK'));
+    }
+  }
+});

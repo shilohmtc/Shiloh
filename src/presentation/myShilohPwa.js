@@ -279,6 +279,13 @@ function renderMyShilohPage({
         <p class="profile-editor__status" data-push-status role="status" aria-live="polite"></p>
         <p class="notification-settings__note">Operational updates only. Promotional messages stay separate and are never enabled by this setting.</p>
       </section>
+      <section class="profile-editor notification-settings" data-cancellation-whatsapp hidden aria-labelledby="cancel-wa-heading">
+        <h2 id="cancel-wa-heading">WhatsApp cancellation notices</h2>
+        <p class="problem-report-copy">If a booking request is cancelled, Shiloh can send the date, time and reason to your verified WhatsApp number <strong data-cancel-mobile></strong>. Anyone with access to that chat may see the reason.</p>
+        <p class="problem-report-copy">This is optional. You can turn it off here at any time. You’ll still receive updates in My Shiloh.</p>
+        <button type="button" class="button button--soft button--wide" data-cancel-choice disabled></button>
+        <p class="profile-editor__status" data-cancel-status role="status"></p>
+      </section>
       <details class="profile-editor profile-help" data-profile-archived-updates>
         <summary class="profile-help__summary"><span><span class="eyebrow">Updates</span><strong>Archived updates</strong><small>Booking confirmations and other updates you archived on this phone.</small></span><span class="profile-help__indicator" aria-hidden="true">+</span></summary>
         <div class="profile-help__content"><p class="problem-report-copy">Restore an update to show it in Current updates again. Your appointments stay in Bookings.</p><div class="notification-centre__list" data-client-archived-notification-list aria-live="polite"><p class="notification-centre__empty">Checking for archived updates…</p></div></div>

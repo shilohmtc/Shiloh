@@ -13,6 +13,16 @@ async function openClient(page, options = {}) {
     let body = {};
     if (path.endsWith('/profile')) body = { profile: { revision: 'a'.repeat(64), name: 'Synthetic Client',
       dateOfBirth: '2000-01-01', gender: 'prefer_not_to_say', registrationComplete: true } };
+    if (path.endsWith('/profile') && config.withCancellation) {
+      body.profile.mobile='0•• ••• 0001';
+      body.cancellationWhatsApp={enabled:false,revision:'c'.repeat(64)};
+    }
+    if (path.endsWith('/cancellation-whatsapp')) {
+      expect(route.request().headers()['x-shiloh-csrf-token']).toBe('synthetic-csrf');
+      const payload=route.request().postDataJSON();
+      expect(Object.keys(payload).sort()).toEqual(['enabled','revision']);
+      body={choice:{enabled:payload.enabled,revision:'d'.repeat(64)}};
+    }
     if (path.endsWith('/devices')) body = { devices: config.keys ? [{ id: 42, label: 'Synthetic key' }] : [] };
     if (path.endsWith('/push/config')) {
       if (config.networkFailure) return route.abort();
@@ -209,4 +219,23 @@ test('an existing key hides the optional invitation but Profile can add a key in
   await expect(page.locator('[data-passkey-enroll-status]')).toContainText('cancelled');
   expect((await page.evaluate(()=>window.syntheticInvitations)).credentials).toBe(1);
   await expect(save).toBeEnabled();
+});
+
+for (const width of [390,1280]) test('optional WhatsApp cancellations in Profile at '+width,async({page},info)=>{
+  await page.setViewportSize({width,height:844});
+  const writes=await openClient(page,{withCancellation:true,keys:true,permission:'granted',subscription:true});
+  await page.locator('a[data-view-target="profile"]').last().click();
+  const section=page.locator('[data-cancellation-whatsapp]');
+  await expect(section).toBeVisible();
+  await section.scrollIntoViewIfNeeded();
+  await expect(section).toContainText('0•• ••• 0001');
+  expect(writes.filter(p=>p.endsWith('/cancellation-whatsapp'))).toHaveLength(0);
+  await section.screenshot({path:info.outputPath('preference-'+width+'.png')});
+  const audit=await new AxeBuilder({page}).include('[data-cancellation-whatsapp]').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
+  expect(audit.violations.filter(v=>['serious','critical'].includes(v.impact))).toEqual([]);
+  await section.getByRole('button',{name:'Send me cancellation notices on WhatsApp'}).click();
+  await expect(section.getByRole('status')).toHaveText('WhatsApp cancellation notices are on.');
+  await section.getByRole('button',{name:'Turn off WhatsApp cancellations'}).click();
+  await expect(section.getByRole('status')).toHaveText('WhatsApp cancellation notices are off.');
+  expect(writes.filter(p=>p.endsWith('/cancellation-whatsapp'))).toHaveLength(2);
 });

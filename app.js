@@ -74,6 +74,13 @@ app.use(canonicalHostRedirect);
 app.use(requestContext);
 workspaceWhatsAppRelease.mount(app);
 clientCodeRelease.mount(app);
+const cancellationDelivery = require('./src/services/requestCancellationTemplate');
+const cancellationOptions = {db:require('./src/db/pool').pool,env:process.env,fetchImpl:globalThis.fetch};
+if (cancellationDelivery.configuration(process.env)) {
+  app.locals.notifyBookingCancellation = (appointmentId,clientId) =>
+    cancellationDelivery.notifyByTemplate({...cancellationOptions,appointmentId,clientId});
+}
+let cancellationRecovery;
 // The WhatsApp route owns its JSON parser so it can verify exact callback bytes.
 app.use("/", clientCodeRelease.bookingWebhook || webhookRoutes);
 app.use(express.json({ limit: "2mb" }));
@@ -119,6 +126,7 @@ async function start() {
   logger.info(await workspaceWhatsAppRelease.start(), 'Workspace WhatsApp pilot readiness');
   logger.info(await clientCodeRelease.start(), 'My Shiloh client WhatsApp readiness');
   logger.info(await require('./src/services/clientAuthReadinessProduction')(), 'My Shiloh client authentication read-only preflight');
+  cancellationRecovery = cancellationDelivery.startCancellationRecovery(cancellationOptions,logger);
   server = app.listen(PORT, () => { logger.info({ port: PORT }, "Shiloh started");
     void require("./src/services/retentionCoverageDiagnostic").runConfiguredDiagnostic({logger});
     void require('./src/services/clientCodeHttpProof').inspectClientCodeHttp({port:PORT,requested:clientCodeRelease.status().enabled,retired:clientCodeRelease.status().detailsSigninRetired})
@@ -136,6 +144,7 @@ start().catch(async (error) => {
 let shuttingDown=false;
 async function shutdown(signal) {
   if(shuttingDown)return;shuttingDown=true;
+  clearInterval(cancellationRecovery);
   logger.info({signal},'Shutting down Shiloh');
   setTimeout(()=>{logger.error('Forced shutdown after timeout');process.exit(1);},25000).unref();
   try {await clientCodeRelease.stop();} catch (_) {logger.warn('My Shiloh WhatsApp stop could not complete');}

@@ -387,7 +387,10 @@ function createCalendarReadOnlyHandler({
       if (req.staffBrowserSession?.adminId != null) {
         try {
           const operator = await mutationService.resolveOperator(req.staffBrowserSession.adminId);
-          mutationCapability = operator.mutationCapability || null;
+          mutationCapability = operator.mutationCapability ? {
+            ...operator.mutationCapability,
+            canResolveRequests: require('../services/clientBookingApproval').operatorCanResolve(operator, {}),
+          } : null;
         } catch (_mutationAuthorityError) {
           // The timeline remains readable within its existing viewer scope. Mutation
           // controls fail closed and the operations endpoints revalidate independently.

@@ -225,7 +225,12 @@ function appointmentDetailAttributes(item, model) {
   if (item.kind !== 'appointment') return '';
   // Read-only and pending cards carry the same already-visible canonical labels.
   // Hidden compact initials are presentation only, never a therapist-name source.
-  return ` data-starts-at="${escapeHtml(item.startsAt || '')}" data-ends-at="${escapeHtml(item.endsAt || '')}" data-client-name="${escapeHtml(item.clientName || 'Client')}" data-client-mobile="${escapeHtml(formatClientMobile(item.clientMobile))}" data-service-name="${escapeHtml(item.serviceName || '')}" data-practitioner-names="${escapeHtml(staffNamesFor(item, model).join(' + '))}" data-appointment-status="${escapeHtml(eventDetailPieces(item, model) || 'Appointment')}"`;
+  const requestCancel = item.bookingRequestState === 'pending' && item.requestRevision && !item.appointmentGroupId
+    && ['scheduled', 'confirmed'].includes(item.status) && item.revision && model?.mutationCapability?.canResolveRequests
+    && operationEnabled(model, 'appointment:cancel') && appointmentOperationScope(item, model);
+  const requestAttributes = requestCancel
+    ? ` data-request-cancel="${escapeHtml(item.requestRevision)}" data-request-appointment-revision="${escapeHtml(item.revision)}"` : '';
+  return `${requestAttributes} data-starts-at="${escapeHtml(item.startsAt || '')}" data-ends-at="${escapeHtml(item.endsAt || '')}" data-client-name="${escapeHtml(item.clientName || 'Client')}" data-client-mobile="${escapeHtml(formatClientMobile(item.clientMobile))}" data-service-name="${escapeHtml(item.serviceName || '')}" data-practitioner-names="${escapeHtml(staffNamesFor(item, model).join(' + '))}" data-appointment-status="${escapeHtml(eventDetailPieces(item, model) || 'Appointment')}"`;
 }
 
 function renderMutationButton(item, model) {

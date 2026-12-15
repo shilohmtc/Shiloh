@@ -341,3 +341,14 @@ test('only canonical material appointment changes are flagged for focused Home a
   assert.deepEqual(notifications.map(n=>n.requiresAttention),[true,true,true,true,true,false,false,false,false]);
   assert.ok(notifications.every(n=>!Object.hasOwn(n,'event_key')));
 });
+
+test('request reason appears in signed-in updates only',async()=>{
+  const service=require('../src/services/myShilohPush').createMyShilohPushService({db:{async query(sql){
+    if(sql.includes('FROM my_shiloh_push_subscriptions'))return {rows:[{id:4,last_notification_id:10}]};
+    if(sql.includes('FROM my_shiloh_push_notifications'))return {rowCount:1,rows:[{id:11,event_key:'appointment-cancellation:592:request',target_path:'/my-shiloh/#bookings',body:'Reason: clinic closed',category:'appointment'}]};
+    return {rows:[]};
+  }}});
+  const preview=await service.pending({crmV2ClientId:81,endpoint:'https://push.example.test/device'});
+  assert.equal(preview.notifications[0].body,'Open My Shiloh to see the reason.');
+  assert.equal((await service.listForClient({crmV2ClientId:81})).notifications[0].body,'Reason: clinic closed');
+});
