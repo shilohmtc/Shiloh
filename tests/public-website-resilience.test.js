@@ -30,8 +30,8 @@ test('booking shares one public canonical URL while retaining selected-service h
 
 test('Contact explains the clinic closure and preserves contact links without public directions or opening hours', () => {
   const html = renderContact();
-  assert.match(html, /closed our clinic at 37 Jacobs Street/);
-  assert.match(html, /plan to reopen at 68 Du Preez Street/);
+  assert.match(html, /Closed for the holiday season/);
+  assert.match(html, /We’ll share our confirmed reopening date here\. Thank you for your support, and happy holidays!/);
   assert.match(html, /href="tel:\+27662399138"/);
   assert.match(html, /href="https:\/\/wa.me\/27662399138"/);
   assert.match(html, /href="mailto:info@shilohmtc.co.za"/);

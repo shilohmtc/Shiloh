@@ -2,7 +2,7 @@ const {test,expect}=require('@playwright/test');
 const AxeBuilder=require('@axe-core/playwright').default;
 const {renderBookingPage}=require('../src/services/publicBookingPageEditorial');
 
-for(const width of [390,1440])test(`retired Places pages preserve review links and clinic relocation information at ${width}`,async({page},info)=>{
+for(const width of [390,1440])test(`retired Places pages preserve review links and holiday closure information at ${width}`,async({page},info)=>{
   await page.setViewportSize({width,height:1000});
   const calls=[];
   page.on('request',request=>{if(/reviews\/google|visit\/places|places\.googleapis/.test(request.url()))calls.push(request.url());});
@@ -21,7 +21,7 @@ for(const width of [390,1440])test(`retired Places pages preserve review links a
       await expect(page.locator('[data-live-places-query]')).toHaveCount(0);
     }
     if(story==='contact') {
-      await expect(page.getByRole('region',{name:'Shiloh is moving!'})).toContainText('68 Du Preez Street');
+      await expect(page.getByRole('region',{name:'Closed for the holiday season'})).toContainText('We’ll share our confirmed reopening date here. Thank you for your support, and happy holidays!');
       await expect(page.getByRole('link',{name:/Get directions/i})).toHaveCount(0);
       await expect(page.getByRole('heading',{name:'Opening hours'})).toHaveCount(0);
     }
