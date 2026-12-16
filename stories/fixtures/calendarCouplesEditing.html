@@ -39,6 +39,14 @@ async function open(id){var node=dialog(),ticket=++loading;anchor=id;state=null;
 async function save(event){event.preventDefault();if(!state)return;var node=dialog(),button=one('[data-couples-save]',node),form=event.target;var payload={expectedGroupRevision:state.revision,members:state.members.map(function(member,index){return{appointmentId:member.appointmentId,expectedRevision:member.revision,notes:form.elements['notes-'+index].value};})};if(state.canMove)payload.startsAt=new Date(form.elements.date.value+'T'+form.elements.time.value+':00+02:00').toISOString();var signature=JSON.stringify(payload);if(!attempt||attempt.signature!==signature)attempt={signature:signature,id:window.crypto.randomUUID()};payload.requestId=attempt.id;button.disabled=true;one('[data-couples-status]',node).textContent='Saving both appointments…';try{var token=await responseJson(await fetch('/calendar/staff-auth/csrf',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'}));await responseJson(await fetch('/calendar/operations/appointments/'+anchor+'/couples',{method:'PATCH',credentials:'same-origin',headers:{'Content-Type':'application/json','x-shiloh-csrf-token':token.csrfToken},body:JSON.stringify(payload)}));one('[data-couples-status]',node).textContent='Couples booking saved. Refreshing Calendar…';window.location.reload();}catch(error){one('[data-couples-status]',node).textContent=error.message+' Your edits are still here. Retry unchanged edits safely, or close and reopen to refresh the pair.';button.disabled=false;}}
 document.addEventListener('shiloh:couples-edit-open',function(event){open(Number(event.detail.appointmentId));});
 })();(function(){'use strict';
+function afterCancellation(id) {
+  const query = new URLSearchParams(window.location.search);
+  if (/^[1-9][0-9]*$/.test(String(id)) && query.get('appointment') === String(id) && query.get('fromDashboard') === String(id)) {
+    window.location.replace('/calendar/workspace');
+    return;
+  }
+  window.location.reload();
+}
 const calendarReturnHref=function calendarReturnHref(raw, appointmentId) {
   const params = new URLSearchParams();
   if (typeof raw === 'string' && raw.length <= 2000 && raw.startsWith('/calendar/read-only?')) {
@@ -95,7 +103,7 @@ function configureRequestCancel(card,dialog,id,button,pending){
           reason:note.value.trim(),pendingRequest:{initiator:select.value,revision:card.dataset.requestCancel}
         });
         if(result.status!=='cancelled'||Number(result.appointmentId)!==id||!result.message)throw new Error();
-        if(!form.isConnected||!dialog.open){window.location.reload();return;}
+        if(!form.isConnected||!dialog.open){afterCancellation(id);return;}
         one('[data-details-status]',dialog).textContent='Cancelled';
         form.innerHTML='<h3>Appointment cancelled</h3><p>Saved in My Shiloh.</p><p data-notice role="status"></p><p data-message></p><div class="appointment-details-actions"><button type="button">Done</button></div>';
         one('[data-message]',form).textContent=result.message;
@@ -105,7 +113,7 @@ function configureRequestCancel(card,dialog,id,button,pending){
           : result.whatsapp==='template_unavailable' ? 'WhatsApp was not sent. The approved cancellation template is unavailable.'
           : result.whatsapp==='blocked' ? 'Check WhatsApp delivery history and the message allowance before following up.'
           : 'WhatsApp was not sent. Automatic messaging is unavailable for this request.';
-        dialog.addEventListener('close',function(){window.location.reload();},{once:true});
+        dialog.addEventListener('close',function(){afterCancellation(id);},{once:true});
         one('button',form).onclick=function(){dialog.close();};
         one('button',form).focus();
       }catch(error){

@@ -128,14 +128,14 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape'){if(menu?.cl
 addEventListener('popstate',()=>{if(!drawer?.classList.contains('open'))return;drawerHistory=false;paintDrawer(false);if(pendingDestination){const href=pendingDestination;pendingDestination='';location.assign(href);}});
 addEventListener('resize',()=>{if(innerWidth>700){drawerHistory=false;paintDrawer(false);}});
 fetch('/calendar/workspace/navigation',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}}).then(async response=>{if(!response.ok)return;const destinations=await response.json();
-const insights=document.querySelector('[data-workspace-destination="clientInsights"]');
-if(insights && destinations?.recovery?.allowed===true && destinations.recovery.href==='/calendar/workspace/recovery' && !document.querySelector('[data-workspace-destination="recovery"]')){
+const dashboard=document.querySelector('[data-workspace-destination="dashboard"]');
+if(dashboard && destinations?.recovery?.allowed===true && destinations.recovery.href==='/calendar/workspace/recovery' && !document.querySelector('[data-workspace-destination="recovery"]')){
   const recovery=document.createElement('a');
   recovery.className='workspace-link';
   recovery.dataset.workspaceDestination='recovery';
   recovery.href=destinations.recovery.href;
   recovery.textContent='Client Recovery';
-  insights.after(recovery);
+  dashboard.after(recovery);
 }
 for(const [key,item] of Object.entries(destinations||{})){if(!item||item.allowed!==true||!item.href)continue;let node=document.querySelector('[data-workspace-destination="'+CSS.escape(key)+'"]');if(!node)continue;if(!node.classList.contains('active')&&node.tagName!=='A'){const link=document.createElement('a');link.className=node.classList.contains('current-section')?'workspace-link current-section':'workspace-link';link.href=item.href;link.dataset.workspaceDestination=key;link.replaceChildren(...node.childNodes);node.replaceWith(link);node=link;}if(Number(item.badge)>0&&!node.querySelector('.workspace-link-badge')){const badge=document.createElement('span');badge.className='workspace-link-badge';badge.setAttribute('aria-label',item.badge+' open');badge.textContent=item.badge>99?'99+':String(item.badge);node.appendChild(badge);}}updateEmpty();}).catch(()=>{updateEmpty();});
 updateEmpty();})();`;
