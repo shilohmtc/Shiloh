@@ -2,6 +2,7 @@ const { formatRand: generatedRand } = require('./currency');
 // Preserve the report's existing non-negative/missing-value presentation authority.
 function formatRand(value) { return generatedRand(Math.max(0, Number(value) || 0)); }
 const { workspaceErrorRecoveryClientScript } = require('./workspaceErrorRecovery');
+const {monthlyCash,planScript}=require('./workspaceMonthlyCash');
 const {targetStyles,targetSection}=require('./workspaceBusinessTargetsUx');
 const { recordsStyles, recordSections } = require('./workspaceFinancialRecordsUx');
 const { financialStyles, financialOverview, financialContext, financialSections } = require('./workspaceFinancialReportsUx');
@@ -20,7 +21,7 @@ function reportSectionStyles() {
 }
 
 function reportSectionsClientScript() {
-  return `(()=>{'use strict';function measureMenu(){const menu=document.querySelector('.jump-row');const gap=menu&&getComputedStyle(menu).position==='sticky'?Math.ceil(menu.getBoundingClientRect().height+20):12;document.querySelectorAll('details[data-report-section]').forEach(panel=>{panel.style.scrollMarginTop=gap+'px';});}window.addEventListener('resize',measureMenu);measureMenu();function openSection(hash){if(!hash)return;measureMenu();const panel=document.getElementById(hash.slice(1));if(!panel?.matches('details[data-report-section]'))return;for(let parent=panel.parentElement;parent;parent=parent.parentElement){if(parent.matches('details'))parent.open=true;}panel.open=true;panel.scrollIntoView({block:'start'});}document.querySelectorAll('a[href^="#"]').forEach(link=>link.addEventListener('click',()=>openSection(link.hash)));window.addEventListener('hashchange',()=>openSection(location.hash));openSection(location.hash);})();`;
+  return `(()=>{'use strict';function measureMenu(){const menu=document.querySelector('.jump-row');const header=document.querySelector('.topbar h1');const height=header&&getComputedStyle(header).position==='sticky'?Math.ceil(header.getBoundingClientRect().height):0;document.documentElement.style.setProperty('--reports-header',height+'px');const gap=menu&&getComputedStyle(menu).position==='sticky'?Math.ceil(menu.getBoundingClientRect().height+height+20):12;document.querySelectorAll('details[data-report-section]').forEach(panel=>{panel.style.scrollMarginTop=gap+'px';});}window.addEventListener('resize',measureMenu);measureMenu();if(window.ResizeObserver){const sizes=new ResizeObserver(measureMenu);document.querySelectorAll('.topbar h1,.jump-row').forEach(el=>sizes.observe(el));}function openSection(hash){if(!hash)return;measureMenu();const panel=document.getElementById(hash.slice(1));if(!panel?.matches('details[data-report-section]'))return;for(let parent=panel.parentElement;parent;parent=parent.parentElement){if(parent.matches('details'))parent.open=true;}panel.open=true;panel.scrollIntoView({block:'start'});}document.querySelectorAll('a[href^="#"]').forEach(link=>link.addEventListener('click',()=>openSection(link.hash)));window.addEventListener('hashchange',()=>openSection(location.hash));openSection(location.hash);})();${planScript()}`;
 }
 
 function phoneCapacityStyles() {
@@ -190,7 +191,19 @@ function renderReportsPage(model, {
       ? `Showing ${selectedStaff?.displayName || selectedStaff?.display_name || 'the selected team member'}.`
       : 'Showing the whole team.';
 
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Clinic reports — Shiloh Workspace</title><style>${workspaceShellStyles()}${reportStyles()}${visitComparisonStyles()}${phoneCapacityStyles()}${earningsStyles()}${reportSectionStyles()}${financialStyles()}${recordsStyles()}${targetStyles()}</style><script src="/calendar/reports/sections.js" defer></script><script src="${escapeHtml(staffAccessScriptPath)}" defer></script>${model.staffEarnings ? '<script src="/calendar/reports/commission.js" defer></script>' : ''}${model.financial?.records ? '<script src="/calendar/reports/finance-records.js" defer></script>' : ''}${model.targets ? '<script src="/calendar/reports/targets.js" defer></script>' : ''}</head><body data-workspace-reports="true"><div class="workspace-frame">${renderWorkspaceNavigation({
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Clinic reports — Shiloh Workspace</title><style>${workspaceShellStyles()}${reportStyles()}${visitComparisonStyles()}${phoneCapacityStyles()}${earningsStyles()}${reportSectionStyles()}${financialStyles()}${recordsStyles()}${targetStyles()}
+@media(max-width:700px){
+  .shell>.topbar,.shell>.topbar>.brand{display:contents}
+  .shell>.topbar h1{position:sticky;top:0;z-index:7;display:flex;align-items:center;min-height:62px;padding:max(8px,env(safe-area-inset-top)) 0 8px max(56px,calc(env(safe-area-inset-left) + 48px));background:var(--panel);box-sizing:border-box;overflow-wrap:anywhere}
+  .shell>.topbar h1::before{content:"";position:absolute;inset:0 -10px;background:inherit;z-index:-1}
+  .shell>.topbar .topbar-side{margin:8px 0 12px}
+  .shell .jump-row{top:calc(var(--reports-header,62px) + 4px)}
+  .shell :is(input,a,summary,button,select){scroll-margin-top:calc(var(--reports-header,62px) + 12px)}
+  #monthly-cash .target-cards{grid-template-columns:minmax(0,1fr)}
+  #monthly-cash .field{min-width:0}
+  #monthly-cash{overflow-wrap:anywhere}
+}
+</style><script src="/calendar/reports/sections.js" defer></script><script src="${escapeHtml(staffAccessScriptPath)}" defer></script>${model.staffEarnings ? '<script src="/calendar/reports/commission.js" defer></script>' : ''}${model.financial?.records ? '<script src="/calendar/reports/finance-records.js" defer></script>' : ''}${model.targets ? '<script src="/calendar/reports/targets.js" defer></script>' : ''}</head><body data-workspace-reports="true"><div class="workspace-frame">${renderWorkspaceNavigation({
     active: 'reports',
     displayName: model.authority?.displayName,
     calendarHref: '/calendar/read-only',
@@ -213,6 +226,7 @@ function renderReportsPage(model, {
     </section>
 
     ${financialOverview(model)}
+    ${monthlyCash(model)}
     <nav class="jump-row" aria-label="Report sections">${model.financial ? '<a class="jump-link" href="#money">Money</a>' : ''}${model.targets ? '<a class="jump-link" href="#targets">Targets</a>' : ''}<a class="jump-link" href="#team">Team</a><a class="jump-link" href="#activity">Activity</a></nav>
 
     ${model.financial ? `<details class="panel report-group" id="money" data-report-section><summary class="panel-heading"><div><h2>Money</h2><p>Whole clinic · receipts, balances${model.financial.records ? ', expenses and daily cash-up' : ''}.</p></div></summary><div class="panel-body">
