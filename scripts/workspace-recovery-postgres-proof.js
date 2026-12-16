@@ -36,7 +36,7 @@ async function main() {
      FROM appointments WHERE id<5;
     CREATE TABLE appointment_booking_approvals(appointment_id bigint,status text,decision_note text);
     INSERT INTO appointment_booking_approvals VALUES(2,'declined','request_cancelled_by_client');
-    CREATE TABLE appointment_group_members(appointment_id bigint);
+    CREATE TABLE appointment_group_members(appointment_id bigint UNIQUE,group_id bigint,allocated_price numeric);
     CREATE TABLE appointment_services(appointment_id bigint, service_id bigint,service_name_snapshot text, position int);
     INSERT INTO appointment_services SELECT id,CASE WHEN id=7 THEN 42 ELSE 10 END,'Swedish massage',1 FROM appointments;
     CREATE TABLE appointment_staff(appointment_id bigint,staff_name_snapshot text,position int);
@@ -98,6 +98,49 @@ async function main() {
       Object.assign(example,{replacement_id:779,canWaiveReplacement:true});
       fs.writeFileSync(process.env.RECOVERY_SYNTHETIC_DIR+'/resolved.html',renderRecovery(resolved));
     }
+    // Real cancellation history is authoritative even when the parent stays scheduled.
+    await db.query(`INSERT INTO crm_v2_clients VALUES(9,'Second Guest','active',null,null);
+      INSERT INTO crm_v2_client_relationships VALUES(9,'clinic',null,'active');
+      INSERT INTO appointments SELECT i,CASE WHEN i=14 THEN 5 WHEN i=11 THEN 9 ELSE 4 END,null,
+       CASE WHEN i IN (12,16) THEN 'confirmed' ELSE 'cancelled' END,now(),now(),'Test session','ZAR',1000
+       FROM generate_series(10,16)i;
+      INSERT INTO appointment_group_members SELECT id,CASE WHEN id=13 THEN 91 ELSE 90 END,100 FROM appointments WHERE id>=10;
+      INSERT INTO appointment_status_history SELECT id,id,'cancelled','confirmed',
+       CASE WHEN id=13 THEN 'client:fixture' ELSE 'admin:1' END,
+       CASE WHEN id=15 THEN TIMESTAMPTZ '2026-11-30 21:59:59Z' ELSE now()-interval '1 hour' END,'Synthetic'
+       FROM appointments WHERE id>=10 AND status='cancelled';
+      INSERT INTO appointment_services SELECT id,10,'Test session',1 FROM appointments WHERE id>=10;`);
+    const groups=await service.list(p);
+    const group=groups.items.find(i=>i.group_id==='90');
+    assert.equal(groups.counts.open,3);
+    assert.deepEqual(group.members.map(m=>m.id),['10','11']);
+    assert.equal(group.deposit,undefined);
+    assert.deepEqual(group.matches,[]);
+    assert.equal(groups.values[0],890);
+    assert.equal(groups.items.find(i=>i.group_id==='91').origin,'Client');
+    assert.equal(group.origin,'Clinic');
+    if(process.env.RECOVERY_SYNTHETIC_DIR) fs.writeFileSync(process.env.RECOVERY_SYNTHETIC_DIR+'/groups.html',renderRecovery(groups));
+    const shared={...action,history:'10',groupKey:group.groupKey};
+    for(const bad of [{history:'11',client:'9'},{groupKey:undefined},{state:'rebooked',replacement:'5'}])
+      await assert.rejects(service.save(1,{...shared,...bad}),{recoveryStatus:409});
+    const cancel=async id=>db.query(`WITH changed AS (UPDATE appointments SET status='cancelled' WHERE id=$1 RETURNING id)
+      INSERT INTO appointment_status_history SELECT id,id,'cancelled','confirmed','admin:1',clock_timestamp(),'Synthetic' FROM changed`,[id]);
+    await db.query("UPDATE appointment_status_history SET changed_by='client_session:fixture' WHERE id=11");
+    const mixed=await service.list(p);
+    assert.equal(mixed.origins.find(([label])=>label==='Mixed')[1],1);
+    assert.equal(mixed.items.find(i=>i.group_id==='90').ready,true);
+    await cancel(12);
+    await assert.rejects(service.save(1,shared),{recoveryStatus:409});
+    const updated=(await service.list(p)).items.find(i=>i.group_id==='90');
+    assert.equal(updated.members.length,3);
+    const close={...shared,groupKey:updated.groupKey,state:'waived',confirmWaiver:true};
+    const race=await Promise.allSettled([service.save(1,close),service.save(1,close)]);
+    assert.equal(race.filter(r=>r.status==='fulfilled').length,1);
+    assert.equal(race.find(r=>r.status==='rejected').reason.recoveryStatus,409);
+    assert.equal((await service.list(p)).counts.open,2);
+    await cancel(16);
+    assert.deepEqual((await service.list(p)).items.find(i=>i.group_id==='90').members.map(m=>m.id),['16']);
+    assert.equal((await service.list(p,'history')).items.find(i=>i.group_id==='90').members.length,3);
     console.log('Recovery PostgreSQL proof passed');
   }finally{
     await db.end();

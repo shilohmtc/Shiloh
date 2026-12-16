@@ -20,10 +20,12 @@ function card(item,model) {
   const contact=String(owner)!==String(model.adminId)?'<small>Assign this follow-up to yourself before contacting the client.</small>':phone?`<a href="tel:+${phone}">Call</a><a href="https://wa.me/${phone}" rel="noopener noreferrer" target="_blank">WhatsApp</a>`:'<small>Verify contact details first.</small>';
   return `<article><div class="row"><strong class="tag">${escape(item.origin)}${item.origin==='No-show'?'':' cancellation'}</strong>
     <span>${closed?states[item.state]:(item.ready?'Due now':'Due '+date(item.due))}</span></div>
-    <h2>${escape(item.name)} · #${id}</h2><strong>${escape(item.treatment)}</strong>
+    ${item.group_id?`<h2>Group booking · ${item.members.length} cancelled</h2>
+    <ul>${item.members.map(m=>`<li><strong>${escape(m.name)} · #${escape(m.id)}</strong><br>${date(m.starts)} · ${escape(m.treatment)} · ${escape(m.origin)}</li>`).join('')}</ul>
+    <p>One follow-up for these cancellations. Check the booking contact and any replacement in Calendar before contacting anyone.</p>`:`<h2>${escape(item.name)} · #${id}</h2><strong>${escape(item.treatment)}</strong>
     <p>${date(item.starts_at)} · ${escape(item.practitioner||'Unassigned')}</p>
     <p>${escape(item.reason||'No reason recorded')}</p>
-    ${model.values?'<p>'+deposit(item.deposit)+'</p>':''}
+    ${model.values?'<p>'+deposit(item.deposit)+'</p>':''}`}
     <p>${states[item.state]} · ${escape(assignee?.display_name||(owner?'Reassign staff':'Unassigned'))}
     ${item.replacement_id?' · Booking #'+item.replacement_id:''}</p>
     ${item.canWaiveReplacement?`<div data-recovery-deposit="${escape(item.replacement_id)}" data-history="${escape(item.history_id)}">
@@ -36,10 +38,10 @@ function card(item,model) {
         <button type="button">Keep deposit</button>
       </div></div>`:''}
     ${item.log.length?`<details><summary>Follow-up history (${item.log.length})</summary>${item.log.map(e=>`<p>${date(e.created_at)} · ${escape(e.display_name)} · ${states[e.state]}<br>${escape(e.note)}</p>`).join('')}</details>`:''}
-    ${closed?'':`<div class="row">${contact}${model.canBook?`<a href="/calendar/book?client=${item.client_id}">Reschedule</a>`:''}</div>
+    ${closed?'':`${item.group_id?'':`<div class="row">${contact}${model.canBook?`<a href="/calendar/book?client=${item.client_id}">Reschedule</a>`:''}</div>`}
     ${item.matches.length?'<p><strong>Possible rebooking</strong> · Check the appointment before contacting this client.</p>':''}
     <details><summary>Update follow-up</summary>
-    <form method="post" action="/calendar/workspace/recovery" data-history="${item.history_id}" data-client="${item.client_id}" data-revision="${item.revision}">
+    <form method="post" action="/calendar/workspace/recovery" data-history="${item.history_id}" data-client="${item.client_id}" data-revision="${item.revision}"${item.group_id?` data-group-key="${escape(item.groupKey)}"`: ''}>
     <label>Assigned to<select name="assigned"><option value="">Unassigned</option>${model.team.map(s=>option(s.id,s.display_name,owner)).join('')}</select></label>
     <label>Outcome<select name="state">${Object.entries(states).filter(([k])=>k!=='rebooked'||item.matches.length).map(([k,v])=>option(k,k==='waived'?'Waive follow-up':v,item.state)).join('')}</select></label>
     <label data-when="later">Reminder date<input type="date" name="reminder" value="${escape(item.reminder)}"></label>
@@ -47,7 +49,7 @@ function card(item,model) {
     <label><input type="checkbox" name="reopening"${item.reopening?' checked':''}> Include in reopening list</label>
     <label data-when="waived"><input type="checkbox" name="confirmWaiver"> Close this follow-up without changing the booking or payments.</label>
     <label>Staff note (optional)<textarea name="note" maxlength="400" rows="2"></textarea></label>
-    <small>Rescheduling creates a separate booking. Saving does not message the client or change a deposit. Rebooked, declined and waived move to Resolved.</small>
+    <small>${item.group_id?'This updates one shared follow-up only. No messages or payments are sent.':'Rescheduling creates a separate booking. Saving does not message the client or change a deposit. Rebooked, declined and waived move to Resolved.'}</small>
     <button>Save follow-up</button><p role="status"></p></form></details>`}
     </article>`;
 }

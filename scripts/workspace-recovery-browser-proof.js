@@ -8,14 +8,16 @@ const {renderDashboardPage}=require('../src/presentation/workspaceDashboardUx');
 async function main(){
   const dir=process.env.RECOVERY_SYNTHETIC_DIR;
   assert(dir,'Run the synthetic PostgreSQL proof with a temporary output directory first.');
-  const pageHtml=fs.readFileSync(dir+'/index.html','utf8');
+  let pageHtml=fs.readFileSync(dir+'/index.html','utf8');
   const script=fs.readFileSync(dir+'/recovery.js','utf8');
   const dashboard=renderDashboardPage({requestedDateKey:'2026-12-15',operationalDateKey:'2026-12-15',
     generatedAt:'2026-12-15T00:00:00Z',displayName:'Synthetic lead',mode:'owner_overview',calendar:{timeline:{staff:[]}},
     appointments:[],carryOver:[],recentActivity:[],awaitingFinalization:[],recovery:{due:1}});
   const browser=await chromium.launch({executablePath:process.env.RECOVERY_BROWSER_PATH});
   try {
+    const original=pageHtml;
     for(const width of [390,1360]){
+      pageHtml=original;
       const context=await browser.newContext({viewport:{width,height:900}});
       const page=await context.newPage();
       const saves=[];
@@ -98,6 +100,20 @@ async function main(){
       assert.equal(waivers[0].reason,undefined);
       assert.equal(waivers[0].confirmed,true);
       assert.equal(waivers[0].recoveryHistory,await panel.getAttribute('data-history'));
+      pageHtml=fs.readFileSync(dir+'/groups.html','utf8');
+      await page.goto('https://synthetic.invalid/calendar/workspace/recovery');
+      const group=page.getByRole('article').filter({hasText:'Second Guest'});
+      assert.equal(await group.count(),1);
+      assert.equal(await group.locator('li').count(),2);
+      assert.equal(await group.locator('a,[data-recovery-deposit]').count(),0);
+      await group.scrollIntoViewIfNeeded();
+      await group.screenshot({path:dir+'/group-'+width+'.png'});
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      assert.deepEqual((await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations.map(v=>v.id),[]);
+      await group.getByText('Update follow-up').click();
+      await group.getByRole('button',{name:'Save follow-up'}).click();
+      await group.getByText(/Could not confirm/).waitFor();
+      assert.equal(saves.at(-1).groupKey,'90-10-11');
       await context.close();
       console.log('Passed Dashboard to recovery at '+width);
     }
