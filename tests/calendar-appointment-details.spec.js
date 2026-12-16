@@ -101,3 +101,65 @@ for(const width of [390,1180])test('confirm pending cancellation and automatic W
  expect(writes[0].pendingRequest.initiator).toBe('clinic');
  expect(writes[0].reason).toBe('Clinic closed.');
 });
+
+for(const width of [390,1180])for(const pending of [true,false])for(const dashboard of [true,false]){
+ test(`cancel ${pending?'request':'appointment'} from ${dashboard?'Dashboard':'Calendar'} at ${width}`,async({page},info)=>{
+  const {renderDashboardPage}=require('../src/presentation/workspaceDashboardUx');
+  const {decorateWorkspaceAppointmentLinks}=require('../src/presentation/calendarAppointmentDetailLinks');
+  const home='https://synthetic.shiloh.test/calendar/workspace';
+  const startsAt=DATE+'T08:00:00+02:00';
+  let writes=0,views=0;
+  await page.setViewportSize({width,height:844});
+  await setup(page,{pending});
+  await page.route(home,route=>{
+    views++;
+    const appointments=pending||writes?[]:[{id:1,startsAt,clientName:'Synthetic Client',status:'scheduled',bookingNotesPresent:true}];
+    const html=renderDashboardPage({requestedDateKey:DATE,operationalDateKey:DATE,generatedAt:startsAt,
+      displayName:'Synthetic lead',mode:'owner_overview',calendar:{timeline:{staff:[]}},
+      appointments,teamGroups:[{key:'team',label:'Team',appointments}],
+      bookingRequests:pending&&!writes?[{appointmentId:1,requestedStartsAt:startsAt,clientName:'Synthetic Client',status:'pending'}]:[],
+      carryOver:[],recentActivity:[],awaitingFinalization:[]});
+    return route.fulfill({contentType:'text/html',body:decorateWorkspaceAppointmentLinks(html)});
+  });
+  if(dashboard){
+    await page.goto(home);
+    const entry=page.locator(pending?'[data-booking-request="1"]':'[data-dashboard-appointment="1"]').first();
+    await entry.getByRole('link',{name:pending?'Manage booking':'Open / manage'}).click();
+    await expect(page).toHaveURL(/fromDashboard=1/);
+  }else await page.locator('[data-event-id="appointment-1"]').first().press('Enter');
+  await page.addScriptTag({content:require('../src/presentation/calendarOperationalMutationsUx').calendarOperationalMutationsClientScript()});
+  await page.route('**/staff-auth/csrf',route=>route.fulfill({json:{csrfToken:'fixture'}}));
+  await page.route('**/appointments/1/cancel',route=>{
+    writes++;
+    return route.fulfill({json:{appointmentId:1,status:'cancelled',message:'Reason: Clinic closed.',whatsapp:'blocked'}});
+  });
+  const dialog=page.locator('[data-appointment-details-dialog]');
+  await expect(dialog).toBeVisible();
+  if(pending){
+    await dialog.getByText('Cancel appointment',{exact:true}).click();
+    await dialog.getByLabel('Who is cancelling?').selectOption('clinic');
+    await dialog.getByLabel('Reason shown to the client').fill('Clinic closed.');
+    await dialog.getByText('Confirm cancellation').click();
+    await expect(dialog.getByText('Appointment cancelled',{exact:true})).toBeVisible();
+    await page.screenshot({path:info.outputPath('saved.png')});
+  }else{
+    await dialog.locator('[data-details-edit]').click();
+    await page.locator('[data-panel-action="appointment:cancel"] input[name=confirmed]').check();
+  }
+  const navigation=page.waitForEvent('framenavigated',frame=>frame===page.mainFrame());
+  if(pending)await dialog.locator('[data-request-form]').getByText('Done',{exact:true}).click();
+  else await page.locator('[data-panel-action="appointment:cancel"] button').click();
+  await navigation;
+  expect(writes).toBe(1);
+  expect(views).toBe(dashboard?2:0);
+  if(dashboard){
+    await expect(page).toHaveURL(home);
+    if(width===390){
+      const toggle=await page.locator('.workspace-menu-toggle').boundingBox();
+      expect((await page.locator('[data-dashboard-today]').boundingBox()).y).toBeGreaterThanOrEqual(toggle.y+toggle.height);
+      await page.screenshot({path:info.outputPath('returned.png')});
+    }
+    await expect(page.locator('[data-booking-request="1"],[data-dashboard-appointment="1"]')).toHaveCount(0);
+  }else await expect(page).toHaveURL(/\/calendar\/read-only\?/);
+ });
+}

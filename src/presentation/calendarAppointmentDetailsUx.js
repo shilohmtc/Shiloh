@@ -2,6 +2,7 @@ const { calendarReturnClientScript } = require('./calendarReturnContext');
 const { calendarCouplesEditingClientScript } = require('./calendarCouplesEditingUx');
 function calendarAppointmentDetailsClientScript() {
   return require('./calendarClientToolsUx').calendarClientToolsScript() + calendarCouplesEditingClientScript() + `(function(){'use strict';
+${require('./calendarAppointmentDetailLinks').afterCancellation.toString()}
 ${calendarReturnClientScript()}
 function one(selector,root){return(root||document).querySelector(selector);}
 function text(selector,root){var node=one(selector,root);return node?String(node.textContent||'').trim():'';}
@@ -47,7 +48,7 @@ function configureRequestCancel(card,dialog,id,button,pending){
           reason:note.value.trim(),pendingRequest:{initiator:select.value,revision:card.dataset.requestCancel}
         });
         if(result.status!=='cancelled'||Number(result.appointmentId)!==id||!result.message)throw new Error();
-        if(!form.isConnected||!dialog.open){window.location.reload();return;}
+        if(!form.isConnected||!dialog.open){afterCancellation(id);return;}
         one('[data-details-status]',dialog).textContent='Cancelled';
         form.innerHTML='<h3>Appointment cancelled</h3><p>Saved in My Shiloh.</p><p data-notice role="status"></p><p data-message></p><div class="appointment-details-actions"><button type="button">Done</button></div>';
         one('[data-message]',form).textContent=result.message;
@@ -57,7 +58,7 @@ function configureRequestCancel(card,dialog,id,button,pending){
           : result.whatsapp==='template_unavailable' ? 'WhatsApp was not sent. The approved cancellation template is unavailable.'
           : result.whatsapp==='blocked' ? 'Check WhatsApp delivery history and the message allowance before following up.'
           : 'WhatsApp was not sent. Automatic messaging is unavailable for this request.';
-        dialog.addEventListener('close',function(){window.location.reload();},{once:true});
+        dialog.addEventListener('close',function(){afterCancellation(id);},{once:true});
         one('button',form).onclick=function(){dialog.close();};
         one('button',form).focus();
       }catch(error){

@@ -55,6 +55,16 @@ function decorateClientAppointmentHistory(html, appointments = []) {
   );
 }
 
+// Only a successful cancellation of the appointment opened from Dashboard can return there.
+function afterCancellation(id) {
+  const query = new URLSearchParams(window.location.search);
+  if (/^[1-9][0-9]*$/.test(String(id)) && query.get('appointment') === String(id) && query.get('fromDashboard') === String(id)) {
+    window.location.replace('/calendar/workspace');
+    return;
+  }
+  window.location.reload();
+}
+
 function decorateWorkspaceAppointmentLinks(html) {
   return String(html || '').replace(
     /<article class="appointment([^"]*)"([\s\S]*?)<\/article>/g,
@@ -64,7 +74,7 @@ function decorateWorkspaceAppointmentLinks(html) {
       const id = positiveId(idMatch[1]);
       if (!id) return match;
       return match.replace(
-        /href="(\/calendar\/read-only\?[^\"]*)"/,
+        /href="(\/calendar\/read-only\?(?![^"]*notesAppointment=)[^"]*)"/,
         (_hrefMatch, href) => {
           if (/(?:&amp;|&)appointment=/.test(href)) return _hrefMatch;
           const separator = href.includes('?') ? '&amp;' : '?';
@@ -72,10 +82,12 @@ function decorateWorkspaceAppointmentLinks(html) {
         },
       );
     },
-  );
+  ).replace(/href="(\/calendar\/read-only\?[^"]*?(?:&amp;|&)appointment=([1-9][0-9]*)(?:&[^"]*)?)"/g,
+    (attribute,href,id)=>href.includes('fromDashboard=')?attribute:`href="${href}&amp;fromDashboard=${id}"`);
 }
 
 module.exports = {
+  afterCancellation,
   BUSINESS_TIMEZONE,
   businessDateKey,
   appointmentDetailHref,
