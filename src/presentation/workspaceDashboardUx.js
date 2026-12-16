@@ -25,7 +25,18 @@ function styles() {
 function phoneDashboardStyles() {
   return `.dashboard-phone-heading,.dashboard-phone-jump{display:none}
 @media(max-width:700px){
-  .workspace-main .shell{padding-top:10px}
+  .workspace-main .shell{padding-top:0!important}
+  .workspace-main .shell>.topbar{position:sticky;top:0;z-index:50;background:#f4f5ef;padding-block:max(8px,env(safe-area-inset-top)) 8px;padding-left:calc(56px + env(safe-area-inset-left));min-height:62px;margin-bottom:4px}
+  .topbar .brand,.dashboard-grid .panel-head>div{min-width:0;overflow-wrap:anywhere}
+  .workspace-main .dashboard-grid .panel-head{flex-wrap:wrap;align-items:center;text-align:left}
+  .workspace-main .dashboard-grid .panel-head>div{flex:1 1 11rem}
+  .workspace-main .dashboard-grid .panel-head h2,.workspace-main .dashboard-grid .truth-note{text-align:left}
+  .workspace-main [data-dashboard-attention-panel]>.panel-head{display:grid;grid-template-columns:minmax(0,1fr) auto}
+  .workspace-main [data-dashboard-attention-panel]>.panel-head .dashboard-phone-jump{grid-column:1/-1;width:100%}
+  .workspace-main .button,.workspace-main .action-button,.workspace-main .summary-pill,.workspace-main .status-pill{align-items:center;justify-content:center;text-align:center;white-space:normal;max-width:100%;overflow-wrap:anywhere}
+  .workspace-main .dashboard-grid .empty{text-align:center}
+  html{scroll-padding-top:var(--dashboard-header-offset,calc(70px + env(safe-area-inset-top)))}
+  .dashboard-grid .panel,.dashboard-grid [data-booking-request]:target,.workspace-main [data-booking-alert-unavailable]:target{scroll-margin-top:4px}
   .topbar{flex-direction:row;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
   .topbar .brand h1{font-size:1.08rem;line-height:1.25}
   .dashboard-welcome-heading,.topbar .brand p{display:none}
@@ -48,7 +59,8 @@ function phoneDashboardStyles() {
   .dashboard-grid .team-group,.dashboard-grid .appointment,.dashboard-grid .booking-request{padding:8px}
   .dashboard-grid .appointment-actions>.button:only-child{min-height:44px}
   .dashboard-grid .operation-status:empty{min-height:0;margin:0}
-  [data-dashboard-today],[data-dashboard-attention-panel],[data-booking-request]:target,[data-booking-alert-unavailable]:target{scroll-margin-top:calc(64px + env(safe-area-inset-top))}
+  @media(max-width:420px){.workspace-main .hero-panel>.panel-head>div{flex-basis:100%}.workspace-main .hero-panel>.panel-head>.button{flex:1 1 8rem;white-space:normal}}
+
 }`;
 }
 
@@ -245,7 +257,13 @@ function baseDashboardClientScript() {
 }
 
 function dashboardClientScript() {
-  return dashboardOutcomeRefreshScript() + requestQueueClientScript() + workspaceErrorRecoveryClientScript() + baseDashboardClientScript() + `(function(){'use strict';document.addEventListener('click',async function(event){var button=event.target.closest('[data-reschedule-decision]');if(!button)return;var card=button.closest('[data-dashboard-reschedule-request]');if(!card)return;var decision=button.dataset.rescheduleDecision;if(decision!=='approve'&&decision!=='decline')return;if(!(await window.ShilohConfirm({title:decision==='approve'?'Approve time change?':'Decline time change?',copy:decision==='approve'?'The current appointment and availability will be checked before the time changes.':'The original appointment time stays unchanged.',cancel:'Keep request',action:decision==='approve'?'Approve change':'Decline change',danger:decision!=='approve'})))return;var status=card.querySelector('[data-reschedule-status]');var controls=card.querySelectorAll('button');controls.forEach(function(item){item.disabled=true;});if(status)status.textContent='Checking the current request…';try{var csrfResponse=await fetch('/calendar/staff-auth/csrf',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','Accept':'application/json'},body:'{}'});var csrfBody=await csrfResponse.json();if(!csrfResponse.ok||!csrfBody.csrfToken)throw new Error('Your secure session has expired.');var response=await fetch('/calendar/workspace/reschedule-requests/'+encodeURIComponent(card.dataset.dashboardRescheduleRequest)+'/'+decision,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','Accept':'application/json','x-shiloh-csrf-token':csrfBody.csrfToken},body:'{}'});var result=await response.json();if(!response.ok)throw window.ShilohErrorRecovery.failure(result,response,'No time change was made.');if(status)status.textContent=result.reply||'Request resolved. Refreshing Dashboard…';window.setTimeout(function(){window.location.reload();},600);}catch(error){if(status)window.ShilohErrorRecovery.render(status,error,'error');controls.forEach(function(item){item.disabled=false;});button.focus();}});})();`;
+  return `(()=>{
+    const bar=document.querySelector('.workspace-main .shell>.topbar');
+    if(!bar||!window.ResizeObserver)return;
+    const offset=()=>document.documentElement.style.setProperty('--dashboard-header-offset',Math.ceil(bar.getBoundingClientRect().height+4)+'px');
+    offset();
+    new ResizeObserver(offset).observe(bar);
+  })();` + dashboardOutcomeRefreshScript() + requestQueueClientScript() + workspaceErrorRecoveryClientScript() + baseDashboardClientScript() + `(function(){'use strict';document.addEventListener('click',async function(event){var button=event.target.closest('[data-reschedule-decision]');if(!button)return;var card=button.closest('[data-dashboard-reschedule-request]');if(!card)return;var decision=button.dataset.rescheduleDecision;if(decision!=='approve'&&decision!=='decline')return;if(!(await window.ShilohConfirm({title:decision==='approve'?'Approve time change?':'Decline time change?',copy:decision==='approve'?'The current appointment and availability will be checked before the time changes.':'The original appointment time stays unchanged.',cancel:'Keep request',action:decision==='approve'?'Approve change':'Decline change',danger:decision!=='approve'})))return;var status=card.querySelector('[data-reschedule-status]');var controls=card.querySelectorAll('button');controls.forEach(function(item){item.disabled=true;});if(status)status.textContent='Checking the current request…';try{var csrfResponse=await fetch('/calendar/staff-auth/csrf',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','Accept':'application/json'},body:'{}'});var csrfBody=await csrfResponse.json();if(!csrfResponse.ok||!csrfBody.csrfToken)throw new Error('Your secure session has expired.');var response=await fetch('/calendar/workspace/reschedule-requests/'+encodeURIComponent(card.dataset.dashboardRescheduleRequest)+'/'+decision,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','Accept':'application/json','x-shiloh-csrf-token':csrfBody.csrfToken},body:'{}'});var result=await response.json();if(!response.ok)throw window.ShilohErrorRecovery.failure(result,response,'No time change was made.');if(status)status.textContent=result.reply||'Request resolved. Refreshing Dashboard…';window.setTimeout(function(){window.location.reload();},600);}catch(error){if(status)window.ShilohErrorRecovery.render(status,error,'error');controls.forEach(function(item){item.disabled=false;});button.focus();}});})();`;
 }
 
 function planningRequestClientScript() {
@@ -310,7 +328,7 @@ function renderDashboardPage(model, { staffAccessScriptPath = '/calendar/staff/c
   // visible if a future projection provides it outside Today or carry-over.
   const visitKey = item => `${item.id}|${item.operationalDateKey || model.operationalDateKey}`;
   const todayKeys = new Set(model.appointments.map(visitKey));
-  const { exceptionalFinalization, count: attentionCount } = workspaceDashboardAttention(model);
+  const { exceptionalFinalization, count: attentionCount } = workspaceDashboardAttention({...model,recovery:null});
   const outcomeCount = awaitingFinalization.filter(item => todayKeys.has(visitKey(item))).length;
   const bookingProblems = bookingProblemsContent(model.bookingProblems);
   const actionableCount = exceptionalFinalization.filter((item) => item.canFinalize).length;
@@ -325,9 +343,8 @@ function renderDashboardPage(model, { staffAccessScriptPath = '/calendar/staff/c
   const finalizationQueue = finalizationCards ? `<div class="attention-queue" data-dashboard-attention-queue>${finalizationCards}</div>` : '';
   const holidayCards = holidayDecisions.map(item => `<div class="booking-request" data-dashboard-holiday-decision><strong>${escapeHtml(item.holidayName)}</strong><p class="request-note">${escapeHtml(item.exceptionDate)} · Clinic hours decision needed</p><div class="request-actions"><a data-workspace-action="secondary" class="button" href="${escapeHtml(item.href)}">Set holiday hours</a></div></div>`).join('');
   const deposits = depositQueuePanel(model.depositQueue);
-  const recovery = model.recovery ? '<a class="button" href="/calendar/workspace/recovery">Client recovery &amp; follow-ups · ' + (model.recovery.unavailable?'Unavailable':Number(model.recovery.due)+' due') + '</a>' : '';
-  const hasAttention = Boolean(recovery || bookingProblems || holidayCards || requestCards || finalizationSummary || finalizationQueue);
-  const attention = hasAttention ? `${bookingProblems}${holidayCards}${requestCards}${finalizationSummary}${finalizationQueue}${recovery}` : '';
+  const hasAttention = Boolean(bookingProblems || holidayCards || requestCards || finalizationSummary || finalizationQueue);
+  const attention = hasAttention ? `${bookingProblems}${holidayCards}${requestCards}${finalizationSummary}${finalizationQueue}` : '';
   const carryOver = model.carryOver || [];
   const unfinishedPanel = `<section class="panel carryover-panel" data-dashboard-carryover-panel id="dashboard-unfinished" tabindex="-1"><header class="panel-head"><div><span class="eyebrow">Carry-over</span><h2>Unfinished visits</h2><p class="truth-note">Past visits stay here until they are recorded as Completed or No-show.</p></div>${carryOver.length ? `<span class="summary-pill attention">${carryOver.length}</span>` : ''}</header><p class="operation-status" data-dashboard-section-status role="status" tabindex="-1"></p>${carryOverBody(model)}</section>`;
   const activity = (model.recentActivity || []).map((item) => activityItem(item, model)).join('') || '<div class="empty">No completed or no-show visits are recorded today yet.</div>';

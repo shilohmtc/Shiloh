@@ -23,7 +23,7 @@ async function main(){
         const req=route.request();
         const url=new URL(req.url());
         if(url.origin!=='https://synthetic.invalid')return route.abort();
-        if(url.pathname==='/calendar/workspace/nav.js')return route.fulfill({contentType:'text/javascript',body:require('../src/presentation/workspaceShell').workspaceNavigationClientScript()});
+        if(url.pathname==='/calendar/workspace/nav.js')return route.fulfill({contentType:'text/javascript',body:require('../src/presentation/workspaceShell').workspaceNavigationClientScript()+'\n'+require('../src/presentation/workspaceIconClient').workspaceIconClientScript()});
         if(url.pathname==='/calendar/workspace/navigation')return route.fulfill({json:{recovery:{allowed:true,href:'/calendar/workspace/recovery'}}});
         if(url.pathname==='/calendar/workspace')return route.fulfill({contentType:'text/html',body:dashboard});
         if(url.pathname==='/calendar/workspace/recovery.js')return route.fulfill({contentType:'text/javascript',body:script});
@@ -41,6 +41,9 @@ async function main(){
       if(width<=700)await page.getByRole('button',{name:'Open Shiloh Workspace navigation'}).click();
       const menuLink=page.getByRole('link',{name:'Client Recovery',exact:true});
       await menuLink.waitFor();
+      assert.equal(await page.locator('a[href="/calendar/workspace/recovery"]').count(),1);
+      assert.equal(await page.locator('[data-workspace-destination="dashboard"] + [data-workspace-destination="recovery"] svg[aria-hidden="true"]').count(),1);
+      assert.equal(await page.locator('[data-dashboard-attention-panel]').count(),0);
       await menuLink.scrollIntoViewIfNeeded();
       await page.waitForTimeout(350);
       await page.screenshot({path:dir+'/menu-'+width+'.png'});

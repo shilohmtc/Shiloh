@@ -4,6 +4,7 @@ const { calendarBookingsMenuPolishClientScript } = require('./calendarBookingsMe
 function workspaceIconClientScript() {
   const icons = JSON.stringify({
     dashboard: renderLucideIcon('dashboard', { className: 'workspace-nav-icon', size: 18 }),
+    recovery: renderLucideIcon('history', { className: 'workspace-nav-icon', size: 18 }),
     calendar: renderLucideIcon('calendar', { className: 'workspace-nav-icon', size: 18 }),
     clients: renderLucideIcon('clients', { className: 'workspace-nav-icon', size: 18 }),
     clientInsights: renderLucideIcon('reports', { className: 'workspace-nav-icon', size: 18 }),

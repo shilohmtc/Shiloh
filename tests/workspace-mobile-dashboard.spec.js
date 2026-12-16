@@ -126,3 +126,37 @@ for (const state of ['busy', 'empty', 'loading', 'unavailable', 'practitioner', 
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   });
 }
+
+for(const [width,scale] of [[320,1],[360,1.35],[390,1],[1440,1]]){
+  test(`Dashboard jumps keep the menu clear at ${width} and ${scale} text`,async({page},info)=>{
+    await page.setViewportSize({width,height:820});
+    await assets(page);
+    const html=renderDashboardPage(dashboardDepositsModel('busy')).replace(/<script\b[^>]*src="[^"]+"><\/script>/g,'')
+      .replace('</body>',`<script>${dashboardClientScript()}</script></body>`);
+    await page.route('**/__recovery-layout',route=>route.fulfill({contentType:'text/html',body:html}));
+    await page.goto('/__recovery-layout');
+    await page.addStyleTag({content:`html{font-size:${scale*100}%}`});
+    const attention=page.locator('[data-dashboard-attention-panel]');
+    if(width<=700){
+      const menu=page.locator('.workspace-menu-toggle');
+      await page.locator('.topbar .dashboard-phone-jump').click();
+      await expect(attention).toBeFocused();
+      const bar=await page.locator('.topbar').boundingBox();
+      const toggle=await menu.boundingBox();
+      expect((await attention.boundingBox()).y).toBeGreaterThanOrEqual(toggle.y+toggle.height);
+      expect((await attention.boundingBox()).y).toBeGreaterThanOrEqual(bar.y+bar.height-1);
+      await page.screenshot({path:info.outputPath('attention.png')});
+      await attention.getByRole('link',{name:'Back to Today'}).click();
+      await expect(page.locator('[data-dashboard-today]')).toBeFocused();
+      for(const key of ['carryover-panel','deposits','activity-panel']){
+        const section=page.locator('[data-dashboard-'+key+']');
+        await section.evaluate(el=>el.scrollIntoView({block:'start'}));
+        expect((await section.boundingBox()).y).toBeGreaterThanOrEqual(toggle.y+toggle.height);
+        await page.screenshot({path:info.outputPath(key+'.png')});
+      }
+    }
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    expect(await page.locator('.panel-head,.button,.summary-pill,.status-pill').evaluateAll(nodes=>nodes.filter(el=>el.clientWidth&&el.scrollWidth>el.clientWidth+1).map(el=>el.className))).toEqual([]);
+    await page.screenshot({path:info.outputPath('layout.png')});
+  });
+}
