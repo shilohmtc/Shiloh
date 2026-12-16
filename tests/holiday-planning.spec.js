@@ -243,6 +243,7 @@ for (const [width,scale] of [[320,1],[360,1.35],[390,1],[390,2],[1440,1]]) {
         const logo=await toggle.boundingBox();
         expect(box.y).toBeGreaterThanOrEqual(logo.y+logo.height+4);
         const title=await page.locator('.brand h1').boundingBox();
+        expect(title.x).toBeGreaterThanOrEqual(logo.x+logo.width+8);
         expect(box.y).toBeGreaterThanOrEqual(title.y+title.height-1);
         expect(box.y).toBeLessThan(title.height+8);
       }
@@ -264,6 +265,8 @@ for (const [width,scale] of [[320,1],[360,1.35],[390,1],[390,2],[1440,1]]) {
     if(width<=700){
       await page.evaluate(()=>window.scrollTo(0,350));
       const heading=await page.locator('.brand h1').boundingBox();
+      const logo=await toggle.boundingBox();
+      expect(heading.x).toBeGreaterThanOrEqual(logo.x+logo.width+8);
       expect(heading.y).toBe(0);
       await page.screenshot({path:info.outputPath('scrolled.png')});
     }
