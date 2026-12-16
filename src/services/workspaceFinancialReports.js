@@ -1,3 +1,4 @@
+const { monthlyOpenVisits } = require('./monthlyOpenVisits');
 const { priorPaymentIncomingSql, priorPaymentOutgoingSql } = require('../domain/priorPaymentSql');
 const { pool } = require('../db/pool');
 const { createWorkspaceStaffEarningsService, clinicDate } = require('./workspaceStaffEarnings');
@@ -140,7 +141,9 @@ function createWorkspaceFinancialReportsService({ db = pool,
       db.query(`SELECT e.*,a.display_name AS actor_name FROM booking_prior_payment_entries e JOIN staff_admin_accounts a ON a.id=e.actor_admin_id
         WHERE e.created_at >= $1::timestamptz AND e.created_at < $2::timestamptz ORDER BY e.created_at,e.id`,params.slice(0,2)),
     ]);
-    return { ...summarizeFinancials({ period: effective, treatments: visits.rows, receipts: ledger.rows, balances: balances.rows }),
+    const openVisits = effective.preset === 'month'
+      ? await monthlyOpenVisits(db, effective).catch(() => null) : null;
+    return { openVisits, ...summarizeFinancials({ period: effective, treatments: visits.rows, receipts: ledger.rows, balances: balances.rows }),
       vouchers: vouchers.rows[0] || {}, treatmentCredits: credits.rows, giftVoucherApplications: gifts.rows, priorPayments:priorPayments.rows, period: effective, scope: 'all_business' };
   }
   return { requireAccess, build };
