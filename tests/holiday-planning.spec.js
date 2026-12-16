@@ -206,3 +206,70 @@ for (const story of ['empty', 'read-only']) test(`holiday ${story} controls`, as
     await expect(page.locator('[data-add-special-date]')).toHaveCount(0);
   }
 });
+
+for (const [width,scale] of [[320,1],[360,1.35],[390,1],[390,2],[1440,1]]) {
+  test(`Clinic tabs and Staff profiles clear Workspace navigation at ${width} and ${scale} text`,async({page},info)=>{
+    await page.setViewportSize({width,height:780});
+    const days=Array.from({length:6},(_,i)=>({dayOfWeek:i+1,name:'Day '+(i+1),open:true,startsLocal:'08:00',endsLocal:'17:00'}));
+    const holidays=Array.from({length:12},(_,i)=>({exceptionDate:'2026-12-'+(16+i),holidayName:'Synthetic holiday '+(i+1),decisionNeeded:true}));
+    const people=Array.from({length:9},(_,i)=>({id:i+1,displayName:'Staff member '+(i+1),businessRole:'practitioner',active:true,editable:true}));
+    const staff=require('../src/presentation/workspaceStaffAccessProfilesUx').renderStaffAccessPage({people});
+    const hours=renderClinicHoursPage({today:'2026-12-15',days,holidays});
+    const nav=require('../src/presentation/workspaceShell').workspaceNavigationClientScript();
+    const writes=[];
+    await page.route('**/*',route=>{
+      const request=route.request(),path=new URL(request.url()).pathname;
+      if(request.method()!=='GET'){writes.push(path);return route.abort();}
+      if(path==='/calendar/workspace/nav.js')return route.fulfill({contentType:'application/javascript',body:nav});
+      if(path==='/calendar/workspace/navigation')return route.fulfill({json:{}});
+      if(path==='/calendar/clinic-hours/client.js')return route.fulfill({contentType:'application/javascript',body:clinicHoursTabsClientScript()});
+      if(path==='/calendar/clinic-hours'||path==='/calendar/team/staff-access')return route.fulfill({contentType:'text/html',body:path.endsWith('hours')?hours:staff});
+      if(path.includes('icon-192'))return route.fulfill({path:require('node:path').resolve('public/assets/pwa/shiloh-pwa-192.png')});
+      return route.abort();
+    });
+    const open=async path=>{
+      await page.goto('https://synthetic.shiloh.test/calendar/'+path);
+      await page.addStyleTag({content:`html{font-size:${scale*100}%}`});
+    };
+    await open('clinic-hours');
+    const toggle=page.locator('.workspace-menu-toggle');
+    for(const key of ['clinic','assistant','holidays']){
+      const tab=page.locator('[data-hours-tab="'+key+'"]');
+      await tab.click();
+      await expect(tab).toHaveAttribute('aria-selected','true');
+      await page.evaluate(()=>window.scrollTo(0,document.querySelector('.view-tabs').getBoundingClientRect().top+scrollY+90));
+      const box=await page.locator('.view-tabs').boundingBox();
+      if(width<=700){
+        const logo=await toggle.boundingBox();
+        expect(box.y).toBeGreaterThanOrEqual(logo.y+logo.height+4);
+        const title=await page.locator('.brand h1').boundingBox();
+        expect(title.x).toBeGreaterThanOrEqual(logo.x+logo.width+8);
+        expect(box.y).toBeGreaterThanOrEqual(title.y+title.height-1);
+        expect(box.y).toBeLessThan(title.height+8);
+      }
+      for(const button of await page.getByRole('tab').all()){
+        expect(await button.evaluate(b=>b.scrollWidth<=b.clientWidth+1)).toBe(true);
+        await button.click({trial:true});
+      }
+      await page.screenshot({path:info.outputPath(key+'.png')});
+    }
+    await open('team/staff-access');
+    const button=await page.getByRole('link',{name:'Staff profiles',exact:true}).boundingBox();
+    const card=await page.locator('.person-card').first().boundingBox();
+    if(width<=700){
+      expect(Math.abs(button.x-card.x)).toBeLessThan(2);
+      expect(Math.abs(button.width-card.width)).toBeLessThan(2);
+      expect(Math.abs(button.x+button.width/2-width/2)).toBeLessThan(2);
+    }
+    await page.screenshot({path:info.outputPath('staff.png')});
+    if(width<=700){
+      await page.evaluate(()=>window.scrollTo(0,350));
+      const heading=await page.locator('.brand h1').boundingBox();
+      const logo=await toggle.boundingBox();
+      expect(heading.x).toBeGreaterThanOrEqual(logo.x+logo.width+8);
+      expect(heading.y).toBe(0);
+      await page.screenshot({path:info.outputPath('scrolled.png')});
+    }
+    expect(writes).toEqual([]);
+  });
+}
