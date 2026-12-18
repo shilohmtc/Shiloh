@@ -51,7 +51,7 @@ for(const width of [390,1440])test(`Youth Guests Pedi & Gel stays in foot care o
 for(const width of [320,390,900,1440])test(`selected service anchor clears the sticky header at ${width}`,async({page},info)=>{
   await page.setViewportSize({width,height:1000});
   const catalogue=Array.from({length:18},(_,i)=>({id:1001+i,name:`Synthetic massage ${i+1}`,category:'Massage',duration:'30 min',price:'R200'}));
-  await page.route('**/_anchor-proof?service=1007',r=>r.fulfill({contentType:'text/html',body:renderBookingPage('27830000000',catalogue,1007)}));
+  await page.route('**/_anchor-proof?service=1007',r=>r.fulfill({contentType:'text/html',body:renderBookingPage('27830000000',catalogue,1007,{bookingsPaused:false})}));
   await page.goto('/_anchor-proof?service=1007#service-1007',{waitUntil:'networkidle'});
   const card=page.locator('#service-1007');
   await expect(card).toBeInViewport({ratio:0.9});
@@ -62,4 +62,25 @@ for(const width of [320,390,900,1440])test(`selected service anchor clears the s
   await page.screenshot({path:info.outputPath(`selected-anchor-${width}.png`)});
   await page.reload({waitUntil:'networkidle'});
   expect((await card.boundingBox()).y).toBeGreaterThanOrEqual((await page.locator('.site-header').boundingBox()).height+8);
+});
+
+for (const width of [320, 360, 390, 1440]) test(`closed Book page stays browsable at ${width}px`, async ({ page }, info) => {
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto('/iframe.html?id=public-website-production-pages--holiday-booking-update&viewMode=story', {waitUntil:'networkidle'});
+  await expect(page.getByRole('heading', { name:'Bookings paused for the holidays' })).toBeVisible();
+  await expect(page.locator('.hero .cta')).toHaveAttribute('href','https://app.shilohmtc.co.za/my-shiloh/');
+  await expect(page.locator('a[href*="/my-shiloh/book"],a[href*="/my-shiloh/request"],[data-website-planning-entry]')).toHaveCount(0);
+  const card = page.locator('#service-101');
+  await expect(card.locator('.meta strong')).not.toBeEmpty();
+  await card.locator('summary').click();
+  await expect(card.locator('details')).toHaveAttribute('open','');
+  if (width < 701) {
+    await expect(page.locator('.mobile-book')).toHaveAttribute('href','#holiday-notice');
+    await page.locator('.mobile-book').click();
+    await expect(page.locator('#holiday-notice')).toBeInViewport();
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const axe = await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();
+  expect(axe.violations.filter(v => ['serious','critical'].includes(v.impact))).toEqual([]);
+  await page.screenshot({path:info.outputPath(`holiday-book-${width}.png`),animations:'disabled'});
 });

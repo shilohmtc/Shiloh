@@ -47,7 +47,7 @@ for (const device of [
     await expect(staff).toBeVisible();
     await expect(staff).toHaveAttribute('href', installUrl);
     await expect(nav.getByRole('link', { name: /^My Shiloh/ })).toBeVisible();
-    await expect(nav.getByRole('link', { name: 'Book', exact: true })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Booking update', exact: true })).toBeVisible();
     if (device.width < 761) expect((await staff.boundingBox()).height).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const axe = await new AxeBuilder({ page }).include('.site-header').analyze();
@@ -97,8 +97,8 @@ test('website menu stays within compact desktop and small phone widths', async (
     if (collapsed) await page.locator('.mobile-nav summary').click();
     const nav = page.locator(collapsed ? '.mobile-nav-links' : '.site-nav');
     await expect(nav.getByRole('link', { name: 'Staff Workspace', exact: true })).toBeVisible();
-    await expect(nav.getByRole('link', { name: 'Book', exact: true })).toBeVisible();
-    const book = await nav.getByRole('link', { name: 'Book', exact: true }).boundingBox();
+    await expect(nav.getByRole('link', { name: 'Booking update', exact: true })).toBeVisible();
+    const book = await nav.getByRole('link', { name: 'Booking update', exact: true }).boundingBox();
     expect(book.x + book.width, `${width}px Book must remain inside the viewport`).toBeLessThanOrEqual(width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth), `${width}px document must not overflow`).toBeLessThanOrEqual(width);
     if (width === 768 || width === 901) await page.screenshot({ path: testInfo.outputPath(`website-menu-${width}.png`) });

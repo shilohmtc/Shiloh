@@ -2030,7 +2030,8 @@ for (const viewport of [
       }
 
       if (name === 'contact') {
-        await expect(surface.getByRole('link', { name: 'Send your plans to Reception in My Shiloh' })).toHaveAttribute('href', 'https://app.shilohmtc.co.za/my-shiloh/request');
+        await expect(surface.getByText('New bookings are paused for the holidays.', { exact: true })).toBeVisible();
+        await expect(surface.locator('a[href*="/my-shiloh/request"]')).toHaveCount(0);
       }
 
       const geometry = await surface.evaluate(() => ({

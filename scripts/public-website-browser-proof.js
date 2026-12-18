@@ -167,7 +167,7 @@ async function run() {
     });
 
     await phone.setContent(
-      withPreviewBase(renderBookingPage('27830000000', catalogue, catalogue[0].id)),
+      withPreviewBase(renderBookingPage('27830000000', catalogue, catalogue[0].id, { bookingsPaused: false })),
       { waitUntil: 'networkidle' },
     );
     if (!(await phone.locator('.selection-summary').isVisible()))
@@ -265,7 +265,7 @@ async function run() {
     });
 
     await desktop.setContent(
-      withPreviewBase(renderBookingPage('27830000000', catalogue, catalogue[0].id)),
+      withPreviewBase(renderBookingPage('27830000000', catalogue, catalogue[0].id, { bookingsPaused: false })),
       { waitUntil: 'networkidle' },
     );
     if (!(await desktop.locator('.selection-summary').isVisible()))

@@ -3,6 +3,9 @@ const {
 } = require('./publicPresentation');
 const { APP_ORIGIN } = require('../config/publicOrigins');
 
+// Public website messaging only. Workspace still controls actual booking availability.
+const PUBLIC_BOOKINGS_PAUSED = true;
+
 const NAV_ITEMS = [
   ['/', 'Home'],
   ['/treatments', 'Services'],
@@ -10,7 +13,7 @@ const NAV_ITEMS = [
   ['/contact', 'Contact'],
   ['/calendar/pwa/install', 'Staff Workspace'],
   ['/my-shiloh/', 'My Shiloh'],
-  ['/book', 'Book'],
+  ['/book', PUBLIC_BOOKINGS_PAUSED ? 'Booking update' : 'Book'],
 ];
 
 const PUBLIC_BRAND_ASSET_VERSION = 'official-brand-v2';
@@ -54,10 +57,11 @@ function renderHolidayNotice() {
 function renderSiteFooter(currentPath) {
   const noticeLink = ['/', '/book', '/contact'].includes(currentPath) ? '#holiday-notice' : '/contact#holiday-notice';
   const locationBand = `<a class="site-location-band" href="${noticeLink}"><span>Holiday closure</span><strong>Closed for the holiday season</strong><small>Read the update →</small></a>`;
-  return `${locationBand}<footer class="site-footer"><div class="site-footer-row"><div><div class="site-footer-brand"><img class="site-footer-mark" src="/assets/brand/shiloh-mark-192.png?v=${PUBLIC_BRAND_ASSET_VERSION}" alt="" width="192" height="192"><div><strong class="site-footer-name">${PUBLIC_WEBSITE_NAME}</strong></div></div></div><div><strong class="site-footer-heading">Get in touch</strong><p><a href="/contact">Contact Shiloh</a><br><a href="/discover">Discover Shiloh</a></p></div><div><strong class="site-footer-heading">Appointments</strong><p><a href="/book">View services and book</a><br><a href="${APP_ORIGIN}/my-shiloh/">Open My Shiloh</a><br><a href="mailto:info@shilohmtc.co.za">Email Shiloh</a><br><a href="/privacy">Privacy policy</a><br><a href="/offers">Current offers</a></p></div></div></footer>`;
+  return `${locationBand}<footer class="site-footer"><div class="site-footer-row"><div><div class="site-footer-brand"><img class="site-footer-mark" src="/assets/brand/shiloh-mark-192.png?v=${PUBLIC_BRAND_ASSET_VERSION}" alt="" width="192" height="192"><div><strong class="site-footer-name">${PUBLIC_WEBSITE_NAME}</strong></div></div></div><div><strong class="site-footer-heading">Get in touch</strong><p><a href="/contact">Contact Shiloh</a><br><a href="/discover">Discover Shiloh</a></p></div><div><strong class="site-footer-heading">Appointments</strong><p><a href="/book">${PUBLIC_BOOKINGS_PAUSED ? 'Booking update' : 'View services and book'}</a><br><a href="${APP_ORIGIN}/my-shiloh/">Open My Shiloh</a><br><a href="mailto:info@shilohmtc.co.za">Email Shiloh</a><br><a href="/privacy">Privacy policy</a><br><a href="/offers">Current offers</a></p></div></div></footer>`;
 }
 
 module.exports = {
+  PUBLIC_BOOKINGS_PAUSED,
   NAV_ITEMS,
   PUBLIC_BRAND_ASSET_VERSION,
   PUBLIC_CHROME_CSS,
