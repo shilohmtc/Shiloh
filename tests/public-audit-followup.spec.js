@@ -114,7 +114,7 @@ for (const width of [320, 390, 768, 900, 901, 1024, 1100, 1101, 1440]) {
       await page.keyboard.press('Enter');
     }
     const nav = page.locator(collapsed ? '.mobile-nav-links' : '.site-nav');
-    for (const name of ['Book', 'Staff Workspace', /^My Shiloh/]) {
+    for (const name of ['Booking update', 'Staff Workspace', /^My Shiloh/]) {
       const link = nav.getByRole('link', { name, exact: typeof name === 'string' });
       await expect(link).toBeVisible();
       const box = await link.boundingBox();

@@ -1,9 +1,9 @@
 const base = require('./publicBookingPage');
-const { PUBLIC_SITE_ORIGIN } = require('../config/publicOrigins');
-const { PUBLIC_CHROME_CSS, renderSiteHeader, renderHolidayNotice, renderSiteFooter } = require('./publicSiteChrome');
+const { APP_ORIGIN, PUBLIC_SITE_ORIGIN } = require('../config/publicOrigins');
+const { PUBLIC_BOOKINGS_PAUSED, PUBLIC_CHROME_CSS, renderSiteHeader, renderHolidayNotice, renderSiteFooter } = require('./publicSiteChrome');
 
 function renderBookingPage(number, catalogue = [], selectedServiceId = '', options = {}) {
-  let html = base.renderBookingPage(number, catalogue, selectedServiceId, options);
+  let html = base.renderBookingPage(number, catalogue, selectedServiceId, { bookingsPaused: PUBLIC_BOOKINGS_PAUSED, appOrigin: APP_ORIGIN, ...options });
   const canonical = `${PUBLIC_SITE_ORIGIN}/book`;
   const title = html.match(/<title>([^<]*)<\/title>/)[1];
   const description = html.match(/<meta name="description" content="([^"]*)">/)[1];

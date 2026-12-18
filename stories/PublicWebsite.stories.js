@@ -132,15 +132,15 @@ export const Privacy = {
 };
 
 export const Book = {
-  render: () => productionPage(renderBookingPage('27830000000', catalogue)),
+  render: () => productionPage(renderBookingPage('27830000000', catalogue, '', { bookingsPaused: false })),
 };
 
 export const BookWithSelection = {
-  render: () => productionPage(renderBookingPage('27830000000', catalogue, 101)),
+  render: () => productionPage(renderBookingPage('27830000000', catalogue, 101, { bookingsPaused: false })),
 };
 
 export const BookWithReceptionChoice = {
-  render: () => productionPage(renderBookingPage('27830000000', catalogue, 404, { bookableIds: new Set([101, 202, 303]) })),
+  render: () => productionPage(renderBookingPage('27830000000', catalogue, 404, { bookableIds: new Set([101, 202, 303]), bookingsPaused: false })),
 };
 
 export const CatalogueUnavailable = {
@@ -148,7 +148,7 @@ export const CatalogueUnavailable = {
 };
 
 export const WhatsAppUnavailable = {
-  render: () => productionPage(renderBookingPage(null, catalogue, 101)),
+  render: () => productionPage(renderBookingPage(null, catalogue, 101, { bookingsPaused: false })),
 };
 
 // Fabricated records reproduce the public audit findings; no live catalogue export.
@@ -159,7 +159,7 @@ export const CataloguePresentationReview = {
     { id: 1004, name: 'Young Guest Pedi', category: 'Massage', duration: '30 min', price: 'R200', description: '' },
     { id: 1005, name: 'Young Guest Back &!Neck Massage', category: 'Massage', duration: '30 min', price: 'R250', description: '' },
     { id: 1003, name: 'Preview massage', category: 'Massage', duration: '60 min', price: 'Price on request', description: 'Synthetic comparison description. Clinic descriptions remain authoritative.' },
-  ])),
+  ], '', { bookingsPaused: false })),
 };
 
 
@@ -169,5 +169,9 @@ const youthGuestReviewCatalogue = [
   {id:1102,name:'Synthetic massage',category:'Massage',duration:'30 min',price:'R200'},
 ];
 export const YouthGuestServices = {render:()=>productionPage(renderTreatments(youthGuestReviewCatalogue))};
-export const YouthGuestBooking = {render:()=>productionPage(renderBookingPage('27830000000',youthGuestReviewCatalogue))};
+export const YouthGuestBooking = {render:()=>productionPage(renderBookingPage('27830000000',youthGuestReviewCatalogue, '', { bookingsPaused: false }))};
 export const BookAnchoredSelection = {render:()=>productionPage(renderBookingPage('27830000000',Array.from({length:18},(_,i)=>({id:1001+i,name:`Synthetic massage ${i+1}`,category:'Massage',duration:'30 min',price:'R200'})),1007))};
+
+export const HolidayBookingUpdate = {
+  render: () => productionPage(renderBookingPage('27830000000', catalogue, 101)),
+};

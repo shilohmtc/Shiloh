@@ -11,7 +11,7 @@ const catalogue = [
 ];
 
 test('catalogue categories stay together without a closing brand interruption', () => {
-  const html = renderBookingPage('27823269871', catalogue);
+  const html = renderBookingPage('27823269871', catalogue, '', { bookingsPaused: false });
   assert.equal((html.match(/<section class="inside-shiloh-break"/g) || []).length, 0);
   const clinic = html.indexOf('<section class="clinic"');
   let previousCategory = -1;

@@ -10,7 +10,7 @@ test('booking page keeps its service catalogue without the repeated Inside Shilo
     { category: 'Permanent Makeup', name: 'PMU 1', duration: '60 min', price: 'R500' },
     { category: 'Microneedling', name: 'Needling 1', duration: '60 min', price: 'R500' },
   ];
-  const html = renderBookingPage('+27823269871', catalogue);
+  const html = renderBookingPage('+27823269871', catalogue, '', { bookingsPaused: false });
   const signatures = html.match(/class="inside-shiloh-break"/g) || [];
   const artwork = html.match(/src="\/assets\/booking\/inside-shiloh-signature\.png"/g) || [];
   assert.equal(signatures.length, 0);
@@ -30,12 +30,12 @@ test('booking page keeps its service catalogue without the repeated Inside Shilo
 
 test('a catalogue without Massage also omits the repeated brand panel', () => {
   const catalogue = [{ category: 'Facials', name: 'Facial', duration: '60 min', price: 'R500' }];
-  const html = renderBookingPage('+27823269871', catalogue);
+  const html = renderBookingPage('+27823269871', catalogue, '', { bookingsPaused: false });
   assert.equal((html.match(/class="inside-shiloh-break"/g) || []).length, 0);
 });
 
 test('footer cleanup preserves booking guidance and unavailable catalogue semantics', () => {
-  const html = renderBookingPage('+27823269871', []);
+  const html = renderBookingPage('+27823269871', [], '', { bookingsPaused: false });
   assert.match(html, /Choose what suits you, then Shiloh will help you find an eligible practitioner and an available time/);
   assert.match(html, /service catalogue is temporarily unavailable/);
   assert.doesNotMatch(html, /Availability is confirmed when Shiloh completes your booking/);

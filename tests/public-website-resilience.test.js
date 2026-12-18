@@ -17,7 +17,7 @@ test('Youth Guests Pedi & Gel uses foot care presentation without rewriting its 
 test('booking shares one public canonical URL while retaining selected-service handoff', () => {
   const catalogue = [{id:101,name:'Synthetic massage',category:'Massage',duration:'60 min',price:'R720'}];
   for (const selected of ['',101]) {
-    const html = renderBookingPage('27830000000', catalogue, selected);
+    const html = renderBookingPage('27830000000', catalogue, selected, { bookingsPaused: false });
     assert.equal((html.match(/rel="canonical"/g)||[]).length,1);
     assert.match(html, /rel="canonical" href="https:\/\/shilohmtc\.co\.za\/book"/);
     assert.match(html, /property="og:url" content="https:\/\/shilohmtc\.co\.za\/book"/);

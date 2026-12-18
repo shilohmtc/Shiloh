@@ -24,7 +24,7 @@ test('contact separates the focused My Shiloh entry from Reception contact detai
   assert.match(contact, /href="https:\/\/wa\.me\/27662399138"[^>]*>WhatsApp Reception/);
   assert.match(contact, /href="mailto:info@shilohmtc.co.za"/);
   assert.doesNotMatch(contact, /BIRTHDAY ON|receive the introduction|Ask on WhatsApp/);
-  assert.match(contact, /href="\/book"[^>]*>View services &amp; book/);
+  assert.match(contact, /href="\/book"[^>]*>View services/);
 });
 const {
   PUBLIC_BRAND_ASSET_VERSION,
@@ -67,10 +67,10 @@ test('public Services renders canonical timing, price and approved description f
   assert.match(html, /href="\/book\?service=202#service-202"/);
 });
 
-test('public Contact sends flexible and group enquiries to the existing authenticated request', () => {
+test('public Contact explains the pause without opening a new booking request', () => {
   const html = renderContact();
-  assert.match(html, /href="https:\/\/app\.shilohmtc\.co\.za\/my-shiloh\/request">Send your plans to Reception in My Shiloh/);
-  assert.match(html, /nothing is booked until Reception arranges it with you/);
+  assert.doesNotMatch(html, /href="[^"]*\/my-shiloh\/request/);
+  assert.match(html, /New bookings are paused for the holidays/);
 });
 
 test('Home discovers live categories while Services preserves canonical service IDs into booking', () => {
@@ -132,14 +132,14 @@ test('all public pages and booking share complete navigation and accessible land
 });
 
 
-test('public navigation gives returning clients a distinct My Shiloh entry without weakening Book', () => {
+test('public navigation gives returning clients a distinct My Shiloh entry beside the booking update', () => {
   const html = renderSiteHeader('/');
   const clientAt = html.indexOf('href="https://app.shilohmtc.co.za/my-shiloh/"');
   const bookAt = html.indexOf('href="/book"');
   assert.ok(clientAt >= 0);
   assert.ok(bookAt > clientAt);
   assert.match(html, /class="site-client"[^>]*>My Shiloh<\/a>/);
-  assert.match(html, /class="site-book"[^>]*>Book<\/a>/);
+  assert.match(html, /class="site-book"[^>]*>Booking update<\/a>/);
   assert.match(html, /class="mobile-client"[^>]*><span>My Shiloh<\/span><small>My bookings &amp; profile<\/small><\/a>/);
 });
 
@@ -152,7 +152,7 @@ test('home includes a clear My Shiloh install and returning-client entry point',
   assert.match(html, /sign in with a WhatsApp code or a saved passkey/);
   assert.doesNotMatch(html, /continue with your Shiloh details/);
   assert.match(html, /Open My Shiloh for the installation steps for your phone/);
-  assert.match(html, /bookings, latest appointment details and Wallet/i);
+  assert.match(html, /existing appointments and your Wallet/i);
 });
 
 test('home offers a plain Google Maps review link without ratings or a live feed', () => {
@@ -183,7 +183,7 @@ test('home and Contact list the approved Heidelberg town-centre businesses', () 
 });
 
 test('home, booking and contact show the holiday notice before their main calls to action', () => {
-  for (const [html, hero] of [[renderHome(catalogue), 'Feel cared for'], [renderContact(), 'Call or WhatsApp'], [renderBookingPage('27836835433', catalogue), 'Your appointment starts']]) {
+  for (const [html, hero] of [[renderHome(catalogue), 'Feel cared for'], [renderContact(), 'Call or WhatsApp'], [renderBookingPage('27836835433', catalogue), 'Bookings paused for the holidays']]) {
     assert.equal((html.match(/id="holiday-notice"/g) || []).length, 1);
     const notice = html.match(/<section id="holiday-notice"[\s\S]*?<\/section>/)[0];
     assert.match(notice, /aria-labelledby="holiday-notice-title"/);
@@ -211,14 +211,15 @@ test('public pages use the clinic name in shared branding and matching search an
   const about = renderAbout();
   assert.match(about, /taking care of yourself is a necessity, not a luxury/);
   assert.match(about, /href="\/treatments">Explore our treatments, see our prices/);
-  assert.match(about, /href="\/book">book online/);
+  assert.match(about, /href="\/book">Booking update/);
   assert.match(about, /Relax\. Restore\. Rejuvenate\./);
 });
 
 test('home leads with the Heidelberg location and shared brand chrome', () => {
   const html = renderHome(catalogue);
   assert.match(html, /<section class="home-hero">[\s\S]*?<div class="eyebrow">In the heart of Heidelberg<\/div>/);
-  assert.match(html, /Massage and aesthetic services in Heidelberg’s newly renovated town centre/);
+  assert.match(html, /massage and aesthetic services in Heidelberg, Gauteng/);
+  assert.doesNotMatch(html, /newly renovated town centre/);
   assert.match(html, /class="site-brand-mark"/);
   assert.match(html, /class="site-footer-mark"/);
   assert.match(html, /Contact Shiloh/);
@@ -425,7 +426,7 @@ test('both public menus offer staff the existing Workspace install doorway', () 
   assert.equal(html.split(link).length - 1, 2);
   assert.doesNotMatch(html, /href="[^"]*calendar\/workspace/);
   assert.match(html, /class="site-client"[^>]*>My Shiloh<\/a>/);
-  assert.match(html, /class="site-book"[^>]*>Book<\/a>/);
+  assert.match(html, /class="site-book"[^>]*>Booking update<\/a>/);
 });
 
 
@@ -471,5 +472,18 @@ test('public sitemap includes published stories while robots stays independent o
     const head = await fetch(`${origin}${path}`, { method: 'HEAD' });
     assert.equal(head.status, 200);
     assert.equal(await head.text(), '');
+  }
+});
+
+test('paused public booking preserves service details and hides every booking handoff', () => {
+  const book = renderBookingPage('27836835433', catalogue, 101);
+  assert.match(book, /Bookings paused for the holidays/);
+  assert.match(book, /id="service-101"/);
+  assert.match(book, /Focused therapeutic massage/);
+  assert.match(book, /R850/);
+  assert.match(book, /href="https:\/\/app\.shilohmtc\.co\.za\/my-shiloh\/">Open My Shiloh/);
+  assert.match(book, /class="mobile-book" href="#holiday-notice"/);
+  for (const html of [book, renderHome(catalogue), renderTreatments(catalogue), renderContact(), renderAbout()]) {
+    assert.doesNotMatch(html, /href="[^"]*\/my-shiloh\/(?:book|request)|Book this service|find an eligible practitioner and an available time|37 Jacobs Street|68 Du Preez Street/);
   }
 });
