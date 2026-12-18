@@ -55,6 +55,8 @@ function model() {
     authority: { operatorAdminId: 41, displayName: 'Clinic operator', capability: 'schedule:manage' },
     location: { id: 7, name: 'Shiloh', timezone: 'Africa/Johannesburg' },
     revision: 'a'.repeat(64),
+    // Keep the saved holiday examples upcoming regardless of the runner's date.
+    today: '2026-12-15',
     days: [
       { dayOfWeek: 1, name: 'Monday', open: true, startsLocal: '08:00', endsLocal: '17:00' },
       { dayOfWeek: 2, name: 'Tuesday', open: true, startsLocal: '08:00', endsLocal: '17:00' },
