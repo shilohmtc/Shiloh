@@ -406,6 +406,7 @@ const METRICS_EXPRESSION = `(() => {
     dashboardAttentionJumpCount:document.querySelector('.topbar a[href="#dashboard-attention"] .summary-pill')?.textContent.trim()||'',
     dashboardAttentionCount:document.querySelector('[data-dashboard-attention-panel]>.panel-head .summary-pill')?.textContent.trim()||'',
     dashboardTodayReturnHref:document.querySelector('[data-dashboard-attention-panel] .dashboard-phone-jump')?.getAttribute('href')||'',
+    dashboardDayHeading:document.querySelector('[data-dashboard-today] h2')?.textContent.trim()||'',
     dashboardEyebrow:document.querySelector('[data-dashboard-today] .eyebrow')?.textContent.trim()||'',
     dashboardAppointments:document.querySelectorAll('[data-dashboard-appointment]').length,
     dashboardTeamGroups:document.querySelectorAll('[data-dashboard-team-group]').length,
@@ -562,7 +563,8 @@ async function main() {
       if (metrics.dashboardMode) {
         assert.ok(metrics.dashboardAppointments > 0, `${name} has no operational appointments`);
         assert.ok(metrics.dashboardGreeting.startsWith('Welcome, '), `${name} has no canonical greeting`);
-        assert.equal(metrics.dashboardEyebrow, 'Today', `${name} does not prove the clinic-today state`);
+        assert.equal(metrics.dashboardEyebrow, metrics.dashboardMode === 'my_day' ? 'My day' : 'Across the team');
+        assert.equal(metrics.dashboardDayHeading, 'Today’s appointments', `${name} does not prove the clinic-today state`);
         assert.equal(metrics.dashboardCommunicationText, '');
         if (metrics.dashboardActions) assert.ok(metrics.minDashboardActionHeight >= (phone ? 44 : 36), `${name} has undersized outcome actions`);
         assert.equal(metrics.bookingRequests, 2, `${name} does not project both unresolved booking-request states`);

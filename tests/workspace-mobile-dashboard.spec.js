@@ -83,7 +83,7 @@ for (const state of ['busy', 'empty', 'loading', 'unavailable', 'practitioner', 
     await page.goto('/__mobile-dashboard', { waitUntil: 'networkidle' });
     const today = page.locator('[data-dashboard-today]');
     expect((await today.boundingBox()).y).toBeLessThan(130);
-    if (state === 'practitioner') await expect(today.getByRole('heading', { name: 'My day', exact: true })).toBeVisible();
+    if (state === 'practitioner') await expect(today.getByRole('heading', { name: 'Today’s appointments', exact: true })).toBeVisible();
     if (state === 'next-day') await expect(today.getByText('Next operational day', { exact: true })).toBeVisible();
     if (state === 'empty') {
       await expect(today).toContainText('No appointments are scheduled');

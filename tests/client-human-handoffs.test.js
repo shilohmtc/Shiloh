@@ -32,14 +32,18 @@ test('signed-in client keeps the assistant and direct Reception link with histor
   assert.match(html,/data-shiloh-chat-form/);
   assert.match(html,/href="https:\/\/wa\.me\/27662399138\?text=[^"]+" rel="noopener noreferrer">Message Reception/);
   assert.doesNotMatch(html,/data-human-handoff|automatic replies are paused|Reception is handling/);
-  const dashboard=renderDashboardPage({
+  const dashboardModel={
     requestedDateKey:'2026-10-03',operationalDateKey:'2026-10-03',displayName:'Christel',mode:'owner_overview',
     appointments:[],carryOver:[],teamGroups:[],awaitingFinalization:[],bookingRequests:[],rescheduleRequests:[],
     holidayDecisions:[],planningRequests:[],humanHandoffs:[{id:81,client_name:'<Jane>',client_mobile:'27662399138'}],
     calendar:{timeline:{staff:[]}},
-  });
+  };
+  const dashboard=renderDashboardPage(dashboardModel);
   assert.doesNotMatch(dashboard,/data-dashboard-human-handoff|Finish handoff|<Jane>/);
-  assert.doesNotMatch(dashboard,/Needs attention/);
+  // A permanent section heading must not turn a retired handoff into a task.
+  assert.equal(dashboard,renderDashboardPage({...dashboardModel,humanHandoffs:[]}));
+  assert.match(dashboard,/<h2>Needs attention<\/h2>/);
+  assert.doesNotMatch(dashboard,/<section[^>]*data-dashboard-attention-panel|href="#dashboard-attention"/);
 });
 
 // Old installed clients may still call this endpoint. It must remain protected
