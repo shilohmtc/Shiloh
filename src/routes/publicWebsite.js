@@ -57,13 +57,14 @@ router.get('/website-media/:id',async(req,res)=>{
 });
 
 router.get('/', async (req, res) => {
-  const [catalogue,publications] = await Promise.all([
+  const [catalogue,publications,notice] = await Promise.all([
     getPublicServiceCatalogue(), contentService.publicPosts().catch(error=>{ require('../lib/logger').warn({err:error},'Website publications unavailable'); return []; }),
+    contentService.publicNotice?.(),
   ]);
   return res
     .status(200)
     .type('html')
-    .send(renderHome(catalogue || [],{publications}));
+    .send(renderHome(catalogue || [],{publications,notice}));
 });
 
 router.get('/treatments', async (req, res) => {
@@ -75,7 +76,7 @@ router.get('/treatments', async (req, res) => {
 });
 
 router.get('/about', (req, res) => res.status(200).type('html').send(renderAbout()));
-router.get('/contact', (req, res) => res.status(200).type('html').send(renderContact()));
+router.get('/contact', async (req, res) => res.status(200).type('html').send(renderContact(await contentService.publicNotice?.())));
 // Keep old visitor-guide links useful without promoting independent businesses.
 router.get('/visit', (_req, res) => res.redirect(301, '/contact'));
 // Retired endpoints remain inert for older open browser tabs. Never contact a provider.

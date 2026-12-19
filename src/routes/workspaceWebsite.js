@@ -57,6 +57,11 @@ function createWorkspaceWebsiteRouter({ env = process.env, sessionService, servi
     if(error)return res.status(error.code==='LIMIT_FILE_SIZE'?413:422).json({error:'Choose one JPEG, PNG or WebP image no larger than 2 MB.'});
     return next();
   }),handle(async(req,res)=>res.status(201).json(await service.uploadImage({adminId:req.staffBrowserSession.adminId,bytes:req.file?.buffer}))));
+  router.post('/announcement/publish',origin,session,csrf,owner,handle(async(req,res)=>{
+    if(!req.body || Object.keys(req.body).some(key=>!['document','revision'].includes(key)))
+      throw new WebsiteContentError('WEBSITE_REQUEST_INVALID','Reload the editor and try again.');
+    return res.json(await service.publishNotice({adminId:req.staffBrowserSession.adminId,revision:req.body.revision,document:req.body.document}));
+  }));
   for(const action of ['save','publish','unpublish','restore'])router.post(`/:postId/${action}`,origin,session,csrf,owner,handle(async(req,res)=>{
     const allowed=new Set(['revision','document','restoreRevision']);
     if(!req.body || Object.keys(req.body).some(key=>!allowed.has(key)))throw new WebsiteContentError('WEBSITE_REQUEST_INVALID','Reload the editor and try again.');

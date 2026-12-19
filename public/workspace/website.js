@@ -44,6 +44,87 @@
     if (!response.ok) throw failure(response,data);
     return data;
   }
+  const panel=get('[data-notice]');
+  if(panel && model.notice){
+    const find=selector=>panel.querySelector(selector);
+    const editor=find('form'), status=find('[data-notice-status]'), confirm=find('[data-confirm]');
+    let { current,previous,revision }=model.notice;
+    const read=()=>({
+      title:editor.elements.title.value.trim(),
+      message:editor.elements.message.value.trim(),
+      visible:editor.elements.visible.checked,
+    });
+    const changed=()=>Object.entries(read()).some(([key,value])=>value!==current[key]);
+    function edit(){
+      confirm.hidden=true;
+      find('[data-review]').hidden=false;
+      status.textContent='';
+      const doc=read();
+      const [before,after]={
+        Home:['Home','Welcome to Shiloh'],
+        Book:['Booking update','Treatment catalogue'],
+        Contact:['Contact Shiloh','Reception contact details'],
+      }[find('[data-placement]').value];
+      find('[data-before]').textContent=before;
+      find('[data-after]').textContent=after;
+      find('[data-sample]').hidden=!doc.visible||(doc.title===model.fallback.title&&doc.message===model.fallback.message);
+      find('[data-sample] strong').textContent=doc.title;
+      find('[data-sample] div').textContent=doc.message;
+      find('[data-live]').textContent=current.visible?'Live · '+current.title:'Extra announcement hidden';
+      find('[data-previous]').hidden=!previous;
+    }
+    function fillNotice(doc){
+      editor.elements.title.value=doc.title;
+      editor.elements.message.value=doc.message;
+      editor.elements.visible.checked=doc.visible;
+      edit();
+    }
+    fillNotice(current);
+    editor.addEventListener('input',edit);
+    find('[data-placement]').onchange=edit;
+    find('[data-reset-notice]').onclick=()=>fillNotice(current);
+    find('[data-previous]').onclick=()=>{
+      if(previous)fillNotice(previous);
+      status.textContent='Previous version loaded for review. Nothing has been published.';
+    };
+    find('[data-cancel-review]').onclick=()=>{edit();find('[data-review]').focus();};
+    find('[data-review]').onclick=()=>{
+      if(!editor.reportValidity())return;
+      if(!changed()){status.textContent='No changes to publish.';return;}
+      const {title,message,visible}=read();
+      if(!title||!message||/[<>]/.test(title+message)){status.textContent='Use a title and message in plain text without angle brackets.';return;}
+      find('[data-confirm] p').textContent=visible?'Publish this notice on Home, Book and Contact?':'Hide the extra notice on Home, Book and Contact?';
+      find('[data-review]').hidden=true;
+      confirm.hidden=false;
+      status.textContent='';
+      find('[type=submit]').focus();
+    };
+    window.addEventListener('beforeunload',e=>{if(changed()){e.preventDefault();e.returnValue='';}});
+    editor.onsubmit=async e=>{
+      e.preventDefault();
+      if(confirm.hidden||busy||!changed())return;
+      busy=true;
+      const doc=read();
+      const controls=[...root.querySelectorAll('button,input,select,textarea')].filter(el=>!el.disabled);
+      controls.forEach(el=>{el.disabled=true;});
+      status.textContent='Publishing…';
+      try {
+        const saved=await request('/calendar/website/announcement/publish',{revision,document:doc});
+        if(saved.revision!==revision+1||!saved.current)throw Error();
+        previous=current;
+        current=saved.current;
+        revision=saved.revision;
+        fillNotice(current);
+        status.textContent=current.visible?'Published on the website.':'Published. The extra notice is hidden.';
+      } catch(error) {
+        edit();
+        status.textContent=error.status===409?'Another version is live. Copy your draft and reload.':'Could not confirm publication. Your draft is here. Check the live page before retrying.';
+      } finally {
+        controls.forEach(el=>{el.disabled=false;});
+        busy=false;
+      }
+    };
+  }
   async function run(action) {
     if (busy) return;
     busy = true;
