@@ -5,6 +5,9 @@ const { pool } = require('../db/pool');
 const { resolveCalendarAuthority } = require('./calendarAuthorization');
 const { WebsiteContentError, normalizeDocument, visibleDocument } = require('../domain/websiteContent');
 
+const { fallback, publishedNotice, normalizeNotice } = require('../domain/websiteNotice');
+const noticeSlug = 'public-site-announcement';
+
 function uuid(value) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value || ''))) throw new WebsiteContentError('WEBSITE_NOT_FOUND', 'That website item was not found.', 404);
   return String(value);
@@ -29,7 +32,7 @@ function createWebsiteContentService({ db = pool, now = () => new Date(), author
   }
   async function publicPosts({ kind = null } = {}) {
     const rows = (await db.query(`SELECT id,slug,kind,rule_code,published FROM website_content_posts
-      WHERE published IS NOT NULL AND ($1::text IS NULL OR kind=$1) ORDER BY published_at DESC NULLS LAST,id`, [kind])).rows;
+      WHERE kind IN ('episode','offer') AND published IS NOT NULL AND ($1::text IS NULL OR kind=$1) ORDER BY published_at DESC NULLS LAST,id`, [kind])).rows;
     return rows.map(row => visibleDocument(row, now())).filter(Boolean);
   }
   async function publicPost(kind, slug) {
@@ -39,7 +42,41 @@ function createWebsiteContentService({ db = pool, now = () => new Date(), author
   }
   async function model({ adminId } = {}) {
     await requireAccess(db, adminId);
-    return { posts:(await db.query('SELECT id,slug,kind,rule_code,draft,published,revision,updated_at FROM website_content_posts ORDER BY kind,updated_at DESC,id')).rows };
+    const posts=(await db.query("SELECT id,slug,kind,rule_code,draft,published,revision,updated_at FROM website_content_posts WHERE kind IN ('episode','offer') ORDER BY kind,updated_at DESC,id")).rows;
+    const row=(await db.query(`SELECT p.published,p.revision,r.document AS previous FROM website_content_posts p
+      LEFT JOIN website_content_revisions r ON r.post_id=p.id AND r.revision=p.revision-1
+      WHERE p.kind='notice' AND p.slug=$1`,[noticeSlug])).rows[0];
+    return { posts,notice:{
+      current:publishedNotice(row?.published),revision:row?.revision??0,
+      previous:row ? publishedNotice(row.previous) : null,
+    }};
+  }
+  async function publicNotice() {
+    try {
+      const row=(await db.query("SELECT published FROM website_content_posts WHERE kind='notice' AND slug=$1",[noticeSlug])).rows[0];
+      return publishedNotice(row?.published);
+    } catch {
+      require('../lib/logger').warn('Website announcement unavailable, using default copy');
+      return fallback;
+    }
+  }
+  async function publishNotice({adminId,revision,document}) {
+    const doc=normalizeNotice(document);
+    const stale=()=>{throw new WebsiteContentError('WEBSITE_REVISION_CHANGED','The website notice changed. Reload before publishing.',409);};
+    if(!Number.isSafeInteger(revision)||revision<0) stale();
+    return transact(adminId,async connection=>{
+      const params=[noticeSlug,JSON.stringify(doc),adminId];
+      const result=revision===0
+        ? await connection.query(`INSERT INTO website_content_posts(id,slug,kind,draft,published,updated_by,published_at)
+            VALUES($4,$1,'notice',$2::jsonb,$2::jsonb,$3,NOW()) ON CONFLICT(slug) DO NOTHING RETURNING *`,[...params,randomUUID()])
+        : await connection.query(`UPDATE website_content_posts SET draft=$2::jsonb,published=$2::jsonb,
+            revision=revision+1,updated_by=$3,updated_at=NOW(),published_at=NOW()
+            WHERE slug=$1 AND kind='notice' AND revision=$4 RETURNING *`,[...params,revision]);
+      const post=result.rows[0];
+      if(!post) stale();
+      await record(connection,post,'publish',adminId);
+      return {revision:post.revision,current:doc};
+    });
   }
   async function transact(adminId, action) {
     const connection = await db.connect();
@@ -77,7 +114,7 @@ function createWebsiteContentService({ db = pool, now = () => new Date(), author
     if (action === 'restore' && (!Number.isSafeInteger(Number(restoreRevision)) || Number(restoreRevision) < 1)) throw new WebsiteContentError('WEBSITE_REQUEST_INVALID', 'Choose a saved version to restore.');
     return transact(adminId, async connection => {
       const row = (await connection.query('SELECT * FROM website_content_posts WHERE id=$1 FOR UPDATE', [postId])).rows[0];
-      if (!row) throw new WebsiteContentError('WEBSITE_NOT_FOUND', 'That website item was not found.', 404);
+      if (!row || row.kind==='notice') throw new WebsiteContentError('WEBSITE_NOT_FOUND', 'That website item was not found.', 404);
       if (row.revision !== Number(revision)) throw new WebsiteContentError('WEBSITE_REVISION_CHANGED', 'Someone saved a newer version. Reload before making changes.', 409);
       let nextDocument = document;
       if (action === 'restore') {
@@ -122,6 +159,6 @@ function createWebsiteContentService({ db = pool, now = () => new Date(), author
     return (await db.query(`SELECT revision,action,document,created_at FROM website_content_revisions
       WHERE post_id=$1 ORDER BY revision DESC LIMIT 30`, [postId])).rows;
   }
-  return { resolveAccess, model, createEpisode, edit, uploadImage, media, history, publicPosts, publicPost };
+  return { resolveAccess, model, publicNotice, publishNotice, createEpisode, edit, uploadImage, media, history, publicPosts, publicPost };
 }
 module.exports = { createWebsiteContentService, imageMime, uuid };

@@ -35,3 +35,17 @@ for (const [name, html] of [
   const html = production.renderCalendarGroupBookingPage({ options, prefill: { date: requestContext.preferredDate } }).replace(/<script src="[^"]+" defer><\/script>/, '').replace('</body>', `<script>window.fetch=async()=>new Response(JSON.stringify({error:'Synthetic preview only. Browser regression tests exercise review and confirmation.'}),{status:503,headers:{'Content-Type':'application/json'}});</script><script>${production.calendarGroupBookingClientScript().replace(/<\/script/gi, '<\\/script')}</script></body>`);
   fs.writeFileSync(path.join(destination, 'group-enquiry-handover.html'), html);
 }
+
+{
+  const { renderWorkspaceWebsite } = require('../src/presentation/workspaceWebsite');
+  const client = fs.readFileSync(path.resolve(__dirname, '../public/workspace/website.js'), 'utf8');
+  const html = renderWorkspaceWebsite({
+    csrfToken: 'synthetic-website-csrf', displayName: 'Synthetic Owner',
+    model: { posts: [], notice: {
+      current: { title: 'Reception update', message: 'Contact Reception with any questions.', visible: true },
+      previous: null, revision: 1,
+    } },
+  }).replace(/<script [^>]*src="[^"]+"[^>]*><\/script>/g, '')
+    .replace('</body>', () => '<script>window.fetch=async()=>new Response("{}",{status:503});</script><script>' + client.replace(/<\/script/gi, '<\\/script') + '</script></body>');
+  fs.writeFileSync(path.join(destination, 'website-announcement.html'), html);
+}
