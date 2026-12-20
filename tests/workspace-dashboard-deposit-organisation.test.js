@@ -6,7 +6,7 @@ const { desktopDashboardModel } = require('../stories/fixtures/workspaceDesktopL
 const { extractHtmlSection } = require('./helpers/extractHtmlSection');
 const { planningRequestContact, planningRequestCompletion } = require('../src/presentation/planningRequestCompletionUx');
 
-test('deposits follow Today in the central lane before Recent activity, never inside attention or a scroll box', () => {
+test('one Needs attention list includes unfinished visits and scoped payments without a separate review card', () => {
   const model = desktopDashboardModel('busy');
   model.depositQueue = { items: [{ accountId: 88, appointmentId: 301, state: 'partial', outstanding: '150', hasLink: true,
     members: [{appointmentId:301,clientName:'Synthetic guest',serviceName:'Synthetic treatment',startsAt:'2026-10-17T08:00:00Z',staffNames:['Synthetic team']}]}] };
@@ -18,13 +18,16 @@ test('deposits follow Today in the central lane before Recent activity, never in
   assert.match(deposits,/nearest appointment first/);
   assert.match(deposits,/shared payments shown once/);
   assert.match(deposits,/\/calendar\/payments\/appointments\/301/);
-  assert.doesNotMatch(attention,/data-dashboard-deposits|data-dashboard-attention-appointment/);
+  assert.match(attention,/data-dashboard-deposits/);
+  assert.doesNotMatch(attention,/Review deposits|data-dashboard-attention-appointment/);
+  assert.equal(html.split('data-deposits-review').length,2);
+  assert.ok(attention.indexOf('Unfinished visits') < attention.indexOf('Unfinished payments'));
   const dayStart = html.indexOf('class="dashboard-column" data-dashboard-day-column');
   const todayStart = html.indexOf('<section class="panel hero-panel" data-dashboard-today');
   const depositStart = html.indexOf('<section class="panel" data-dashboard-deposits');
   const activityStart = html.indexOf('<section class="panel" data-dashboard-activity-panel');
   const dayEnd = html.indexOf('class="dashboard-column" data-dashboard-action-column');
-  assert.ok(dayStart < todayStart && todayStart < depositStart && depositStart < activityStart && activityStart < dayEnd);
+  assert.ok(dayStart < todayStart && todayStart < activityStart && activityStart < dayEnd && dayEnd < depositStart);
   assert.doesNotMatch(deposits,/scroll|max-height|overflow/);
   assert.match(attention,/<span class="summary-pill attention">2<\/span>/);
   assert.match(extractHtmlSection(html,'data-dashboard-today'),/11 awaiting outcome/);

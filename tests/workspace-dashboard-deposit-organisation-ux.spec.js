@@ -11,7 +11,13 @@ for (const kind of ['sparse','busy']) for (const width of [1180,1440,390,500]) t
   await page.goto('/organisation-review',{waitUntil:'networkidle'});
   const today=page.locator('[data-dashboard-today]'),deposits=page.locator('[data-dashboard-deposits]'),attention=page.locator('[data-dashboard-attention-panel]');
   const t=await today.boundingBox(),d=await deposits.boundingBox();
-  const unfinished=await page.locator('[data-dashboard-carryover-panel]').boundingBox();const preceding=width<=850?await attention.boundingBox():t;expect(unfinished.y-preceding.y-preceding.height).toBeCloseTo(12,0);expect(d.y-unfinished.y-unfinished.height).toBeCloseTo(12,0);expect(d.x).toBeCloseTo(t.x,0);expect(d.width).toBeCloseTo(t.width,0);
+  const unfinished=await attention.locator('[data-dashboard-carryover-panel]').boundingBox();
+  const list=await attention.boundingBox();
+  expect(unfinished.y).toBeGreaterThan(list.y);
+  expect(d.y-unfinished.y-unfinished.height).toBeCloseTo(12,0);
+  expect(d.x).toBeCloseTo(unfinished.x,0);
+  expect(d.width).toBeCloseTo(unfinished.width,0);
+  expect(width<=850 ? list.y>t.y+t.height : list.x>t.x+t.width).toBe(true);
   await expect(attention.locator('[data-dashboard-attention-appointment]')).toHaveCount(0);
   await expect(deposits.locator('[data-deposits-count]')).toHaveText('2');
   await expect(deposits.locator('[data-deposit-account]').first()).toBeHidden();

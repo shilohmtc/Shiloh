@@ -68,8 +68,8 @@ for(const [name,viewport] of [['phone',{width:390,height:844}],['desktop',{width
     await db.exec("INSERT INTO payment_ledger_entries VALUES(1,null,'payment',350)");
     await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await expect(section).toContainText('No upcoming bookings');
     await page.screenshot({path:`artifacts/workspace-deposits/${name}-empty.png`,fullPage:true});
-    await expect(section.locator('[data-deposits-count]')).toHaveText('0');
-    failure=true;await section.getByRole('button',{name:'Refresh deposits'}).click();await expect(section).toContainText('Could not refresh deposits');await expect(section).toContainText('last displayed information is still shown');await expect(section).toContainText('No upcoming bookings');await expect(section.locator('[data-deposits-count]')).toHaveText('0');await expect(refreshButton).toBeFocused();await expect(section.locator('[data-deposit-account]')).toHaveCount(0);
+    await expect(section.locator('[data-deposits-count]')).toHaveText('None');
+    failure=true;await section.getByRole('button',{name:'Refresh deposits'}).click();await expect(section).toContainText('Could not refresh deposits');await expect(section).toContainText('last displayed information is still shown');await expect(section).toContainText('No upcoming bookings');await expect(section.locator('[data-deposits-count]')).toHaveText('None');await expect(refreshButton).toBeFocused();await expect(section.locator('[data-deposit-account]')).toHaveCount(0);
     await page.screenshot({path:`artifacts/workspace-deposits/${name}-error.png`,fullPage:true});
     failure=false;await db.exec("INSERT INTO payment_ledger_entries VALUES(1,null,'refund',25)");await section.getByRole('button',{name:'Refresh deposits'}).click();await expect(section).toContainText('R25,00 deposit outstanding');
     await context.addCookies([{name:cookieName(env),value:'own',url:base}]);await page.reload();await expect(section).toContainText('No upcoming bookings');await expect(page.getByText('Synthetic Fynbos')).toHaveCount(0);

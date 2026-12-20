@@ -65,7 +65,7 @@ for(const width of [390,1440])test(`Storybook dashboard step one at ${width}`,as
  await page.setViewportSize({width,height:900});await page.goto('/iframe.html?id=workspace-production-surfaces--dashboard-operational&viewMode=story',{waitUntil:'networkidle'});
  await expect(page.getByRole('link',{name:/Review unfinished visits/})).toBeVisible();
  const carry=page.locator('[data-dashboard-carryover-panel]');
- await expect(carry).toBeVisible();expect(await carry.evaluate(n=>n.parentElement.hasAttribute('data-dashboard-day-column'))).toBe(true);
+ await expect(carry).toBeVisible();expect(await carry.evaluate(n=>n.parentElement.hasAttribute('data-dashboard-needs'))).toBe(true);
  expect((await new AxeBuilder({page}).include('.workspace-frame').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations).toEqual([]);
  await page.screenshot({path:info.outputPath(`storybook-dashboard-${width}.png`),fullPage:true});
 });
@@ -92,4 +92,39 @@ test('exceptional outcome refresh preserves request drafts and reconciles its at
  const attention=page.locator('[data-dashboard-attention-panel]');await expect(attention.locator(':scope>.panel-head>.summary-pill')).toHaveText('3');
  await page.locator('[data-dashboard-attention-appointment="990001"]').getByRole('button',{name:'No-show',exact:true}).click();await page.getByRole('button',{name:'Mark no-show',exact:true}).click();
  await expect(page.locator('[data-dashboard-attention-appointment="990001"]')).toHaveCount(0);await expect(attention.locator(':scope>.panel-head>.summary-pill')).toHaveText('2');await expect(draft).toHaveValue('990009');
+});
+
+for (const width of [320,360,390,1440]) test(`Dashboard payment review returns to the staff entry point at ${width}`, async ({page}, info) => {
+  const {renderWorkspacePaymentReview} = require('../src/presentation/workspacePaymentReviewUx');
+  await page.setViewportSize({width,height:900});
+  const model = dashboardDepositsModel('sparse');
+  model.depositQueue.items[0].state = 'review';
+  model.recentActivity = [{...model.appointments[0],clientName:'Synthetic past visit',status:'no_show'}];
+  const payment = renderWorkspacePaymentReview({review:{state:'known',items:[]},deposits:model.depositQueue});
+  await page.route('**/calendar/workspace', r=>r.fulfill({contentType:'text/html',body:dashboardDepositsHtml('sparse',()=>renderDashboardPage(model))}));
+  await page.route('**/calendar/workspace/payments', r=>r.fulfill({contentType:'text/html',body:payment}));
+  await page.goto('/calendar/workspace');
+  if (width===360) await page.addStyleTag({content:'html{font-size:150%!important}'});
+  const needs=page.locator('[data-dashboard-needs]');
+  await expect(needs).toBeVisible();
+  await expect(page.getByRole('link',{name:'Open calendar',exact:true})).toHaveCount(1);
+  await expect(page.locator('[data-dashboard-activity-panel]')).toContainText('No-show');
+  await needs.locator('[data-deposits-review] summary').click();
+  const uncertain=needs.locator('[data-deposit-account="7101"]');
+  await expect(uncertain).toContainText('Payment evidence needs review');
+  await expect(uncertain).not.toContainText('deposit outstanding');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  await page.evaluate(()=>window.scrollTo(0,0));
+  const today=await page.locator('[data-dashboard-today]').boundingBox();
+  const tasks=await needs.boundingBox();
+  const recent=await page.locator('[data-dashboard-activity-panel]').boundingBox();
+  if(width<700){
+    expect(tasks.y).toBeGreaterThanOrEqual(today.y+today.height);
+    expect(recent.y).toBeGreaterThanOrEqual(tasks.y+tasks.height);
+  }
+  await page.screenshot({path:info.outputPath(`dashboard-review-${width}.png`),fullPage:true});
+  await needs.getByRole('link',{name:'Review payments',exact:true}).click();
+  await page.getByRole('link',{name:'Back to Dashboard'}).click();
+  await expect(page).toHaveURL(/\/calendar\/workspace$/);
+  await expect(needs).toBeVisible();
 });

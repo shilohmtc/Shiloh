@@ -23,8 +23,8 @@ for (const kind of ['sparse', 'busy']) for (const width of [1180, 1440, 390, 500
       expect(attention.y).toBeCloseTo(today.y, 0);
       expect(today.width / attention.width).toBeCloseTo(width >= 1400 ? 2 : 1, 1);
       expect(attention.x).toBeGreaterThan(today.x + today.width);
-      expect(activity.y - carry.y - carry.height).toBeCloseTo(12, 0);
-      expect(carry.y - today.y - today.height).toBeCloseTo(12, 0);expect(carry.x).toBeCloseTo(today.x,0);
+      expect(activity.y - today.y - today.height).toBeCloseTo(12, 0);
+      expect(carry.y).toBeGreaterThan(attention.y);expect(carry.x).toBeGreaterThan(attention.x);expect(carry.x+carry.width).toBeLessThan(attention.x+attention.width);
       await expect(page.locator('[data-client-services]')).toHaveCount(0);
       await expect(page.locator('[data-workspace-destination="clients"]')).toBeVisible();
     } else if (width <= 700) {

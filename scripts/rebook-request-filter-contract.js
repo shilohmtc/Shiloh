@@ -47,3 +47,21 @@ function normalizeRebookGroupRequestLink(html) {
     .replace('<a data-workspace-action="primary" class="button" href="/calendar/book/group?request=8202">Arrange booking</a>', '<a data-workspace-action="primary" class="button" href="/calendar/read-only?view=week&amp;date=2030-11-02&amp;staff=all">Arrange booking</a>'));
 }
 module.exports.normalizeRebookGroupRequestLink = normalizeRebookGroupRequestLink;
+
+// Compare the same fictional booking, with only the three-section Dashboard
+// chrome and the position of its exact empty visits panel normalised.
+function normalizeDashboardLayout(html) {
+  const panel = html.match(/<section class="panel carryover-panel"[^>]*>[\s\S]*?<\/section>/)?.[0];
+  if (!panel || normalizeRebookEmptyVisitReview(panel) !== '') return html;
+  // Keep the full panel and every anchor in the comparison.
+  return panel + html.replace(panel, '')
+    .replace("No completed or no-show visits recorded for this date.", "No completed or no-show visits are recorded today yet.")
+    .replace('<span class="eyebrow">Across the team</span><h2>Today’s appointments</h2>', '<span class="eyebrow">Today</span><h2>Today across the team</h2>')
+    .replace('<p class="pause-note">Website notice · New bookings paused for the holidays.</p>', '')
+    .replace('<span class="eyebrow">Appointment outcomes</span><h2>Recent activity</h2>', '<h2>Recent activity</h2>')
+    .replace('<section class="panel needs-list" data-dashboard-needs data-dashboard-attention-panel>', '<section class="panel" data-dashboard-attention-panel>')
+    .replace('<span class="eyebrow">Action required</span><h2>Needs attention</h2>', '<h2>Needs attention</h2>')
+    .replace('</header>\n    \n    \n    <div class="other-work"><h3>Other tasks</h3>', '</header>')
+    .replace('</article></div>\n  </section></div><dialog class="outcome-dialog"', '</article></section></div><dialog class="outcome-dialog"');
+}
+module.exports.normalizeDashboardLayout = normalizeDashboardLayout;

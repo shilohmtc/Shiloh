@@ -80,7 +80,7 @@ test('Dashboard removes empty urgency chrome and leads with the operational day'
   assert.doesNotMatch(body, /data-dashboard-attention-panel/);
   assert.doesNotMatch(body, /No booking request or past visit currently needs staff action/);
   assert.ok(body.indexOf('data-dashboard-today') < body.indexOf('data-dashboard-carryover-panel'));
-  assert.match(body, /<h2>Today across the team<\/h2><p class="truth-note">Friday, 11 September<\/p>/);
+  assert.match(body, /<h2>Today’s appointments<\/h2><p class="truth-note">Friday, 11 September<\/p>/);
 });
 
 test('#854 retains bounded backlog, compact responsive team cards and stable Phone order without changing finalization controls', () => {
