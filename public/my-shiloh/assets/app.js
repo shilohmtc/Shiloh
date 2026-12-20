@@ -734,14 +734,9 @@
             const paymentStatus = document.createElement('p');
             paymentStatus.textContent = String(booking.payment || 'Payment status unavailable');
             details.append(summary, formStatus, paymentStatus);
-            const directions = document.createElement('a');
-            directions.className = 'button button--soft';
-            directions.textContent = 'Get directions';
-            directions.href = appFrame.dataset.clinicDirections;
-            directions.target = '_blank';
-            directions.rel = 'noopener noreferrer';
-            directions.setAttribute('aria-label', 'Get directions in Google Maps (opens in a new tab)');
-            details.append(directions);
+            const locationNote = document.createElement('p');
+            locationNote.textContent = 'Please confirm the appointment location with Reception before travelling.';
+            details.append(locationNote);
             (booking.formActions || []).forEach(form => {
               const link = document.createElement('a');
               link.className = 'button button--soft';
