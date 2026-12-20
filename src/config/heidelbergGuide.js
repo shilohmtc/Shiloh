@@ -2,12 +2,7 @@
 
 const GUIDE_SOURCE = 'Shiloh Heidelberg visitor guide, source-checked 2026-09-16';
 
-const SHILOH_PUBLIC_LOCATION = Object.freeze({
-  streetAddress: '37 Jacobs Street',
-  locality: 'Heidelberg',
-  region: 'Gauteng',
-  country: 'South Africa',
-});
+const CLINIC_LOCATION_REPLY = 'Please call or WhatsApp Reception on 066 239 9138 before travelling. We’ll share the clinic location once it’s confirmed.';
 
 const SHILOH_TOWN_CENTRE_NEIGHBOURS = Object.freeze([
   'Grill King Family Restaurant',
@@ -21,12 +16,8 @@ const SHILOH_TOWN_CENTRE_NEIGHBOURS = Object.freeze([
 ]);
 
 const HEIDELBERG_GUIDE_CONTENT = [
-  `Shiloh is at ${SHILOH_PUBLIC_LOCATION.streetAddress}, ${SHILOH_PUBLIC_LOCATION.locality}, ${SHILOH_PUBLIC_LOCATION.region}, ${SHILOH_PUBLIC_LOCATION.country}.`,
-  '',
-  'SHILOH IN HEIDELBERG TOWN CENTRE',
-  '- Shiloh is situated in the heart of Heidelberg’s newly renovated town centre.',
-  `- Nearby independent businesses include ${SHILOH_TOWN_CENTRE_NEIGHBOURS.join(', ')}.`,
-  '- Neighbouring businesses are independent from Shiloh. Their details may change and should be confirmed directly.',
+  'Do not give or confirm a clinic address, directions or nearby landmarks. For Shiloh location questions, reply with the following message.',
+  CLINIC_LOCATION_REPLY,
   '',
   'PLACES OF INTEREST',
   '- Suikerbosrand Nature Reserve: a Gauteng nature destination near Heidelberg for scenic drives, hiking and outdoor time. Confirm current access, routes and opening arrangements before travelling.',
@@ -64,7 +55,7 @@ function buildHeidelbergGuideReply(message = '') {
   const text = String(message || '');
   if (!isHeidelbergGuideQuery(text)) return null;
   if (/\b(?:where|address|located|location|directions?|find)\b/i.test(text) && /\b(?:shiloh|clinic|you)\b/i.test(text)) {
-    return 'Shiloh is at 37 Jacobs Street, Heidelberg, Gauteng. For an appointment, I can help you choose a service and check the booking journey.';
+    return CLINIC_LOCATION_REPLY;
   }
   if (/\b(?:guesthouses?|guest houses?|accommodation|where to stay|stay|sleep|hotels?|b&b|bed and breakfasts?)\b/i.test(text)) {
     return [
@@ -91,7 +82,6 @@ function buildHeidelbergGuideReply(message = '') {
 
 module.exports = {
   GUIDE_SOURCE,
-  SHILOH_PUBLIC_LOCATION,
   SHILOH_TOWN_CENTRE_NEIGHBOURS,
   HEIDELBERG_GUIDE_CONTENT,
   isHeidelbergGuideQuery,

@@ -10,7 +10,6 @@ const { renderShilohIcon } = require('./shilohIcon');
 const { renderCouplesBookingChoice } = require('./myShilohBookingActions');
 
 const { publicBookingQr } = require('./publicBookingQr');
-const { SHILOH_PUBLIC_LOCATION } = require('../config/heidelbergGuide');
 const { APP_ORIGIN } = require('../config/publicOrigins');
 const { APP_VERSION, appRelease } = require('./appRelease');
 const MY_SHILOH_ASSET_VERSION = appRelease();
@@ -420,7 +419,7 @@ function renderMyShilohPage({
     </section>
   </main>
 
-  <div class="app-frame" data-app-frame data-client-authenticated="${authenticated ? 'true' : 'false'}" data-client-auth-method="${escapeHtml(signInMethod || '')}" data-notification-client-id="${authenticated ? Number(client.id) : ''}" data-clinic-directions="${escapeHtml(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(Object.values(SHILOH_PUBLIC_LOCATION).join(', '))}`)}" data-client-payment-whatsapp="${escapeHtml(String(whatsappNumber || '').replace(/\D/g, ''))}" hidden>
+  <div class="app-frame" data-app-frame data-client-authenticated="${authenticated ? 'true' : 'false'}" data-client-auth-method="${escapeHtml(signInMethod || '')}" data-notification-client-id="${authenticated ? Number(client.id) : ''}" data-client-payment-whatsapp="${escapeHtml(String(whatsappNumber || '').replace(/\D/g, ''))}" hidden>
     <div class="network-banner" data-offline-banner hidden role="status">You are offline. My Shiloh will reconnect automatically.</div>
     <div class="app-update-banner" data-app-update hidden role="status" aria-live="polite">
       <div><strong>A new My Shiloh update is ready.</strong><span>Finish your work, then update to the latest version.</span></div>
