@@ -48,7 +48,7 @@ async function main(){
       await page.goto(origin+'/calendar/staff-auth/passkeys/manage');await page.getByRole('heading',{name:'My passkeys',exact:true}).waitFor();
       assert.doesNotMatch(await page.locator('main').innerText(),/staff details/i);assert.equal(creates,0);
       assert.deepEqual((await new AxeBuilder({page}).analyze()).violations,[]);await page.screenshot({path:`${out}/${name}-my-passkeys.png`,fullPage:true});
-      for(const [story,heading] of [['staff-detail-sign-in--retired-details','Shiloh Workspace'],['staff-optional-passkeys--after-details-retirement','My passkeys'],['workspace-staff-sms-device-setup--retired-details','Access detail']]){
+      for(const [story,heading] of [['staff-detail-sign-in--retired-details','Sign in to Shiloh Workspace'],['staff-optional-passkeys--after-details-retirement','My passkeys'],['workspace-staff-sms-device-setup--retired-details','Access detail']]){
         await page.goto(origin+'/storybook/iframe.html?id='+story+'&viewMode=story');
         await page.getByRole('heading',{name:heading,exact:true}).waitFor();await page.waitForFunction(()=>window.axe&&!window.axe._running);
         assert.equal(await page.locator('[data-staff-detail-form]').count(),0);
