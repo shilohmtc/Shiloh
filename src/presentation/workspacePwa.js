@@ -194,13 +194,24 @@ function createAlertDiagnostic(panel) {
   const summary = document.createElement('summary');
   const status = document.createElement('p');
   const unavailable = 'Notification details are unavailable. Open this section while a Workspace alert is on screen or just after tapping it.';
-  summary.textContent = 'Notification details on this device';
-  summary.style.minHeight = '24px';
+  summary.textContent = 'Notification troubleshooting';
+  summary.style.minHeight = '44px';
+  summary.style.paddingBlock = '10px';
+  details.style.overflowWrap = 'anywhere';
+  details.style.fontSize = '0.9rem';
   summary.style.cursor = 'pointer';
   details.hidden = true;
   details.append(summary, status);
   details.dataset.workspaceAlertDiagnostic = '';
-  links.append(details);
+  // The tap outcome lives only on the landing page. Keep a disclosure
+  // under Problem reports there too, so opening it needs no navigation.
+  const reportTools = document.querySelector('[data-report-notification-tools]');
+  const reports = links.querySelector('[data-workspace-destination="problemReports"]');
+  if (reportTools) reportTools.append(details);
+  else if (reports) {
+    details.style.marginInlineStart = '16px';
+    reports.after(details);
+  } else links.append(details);
   let tapped = null;
   let read = 0;
   let poll;
@@ -229,11 +240,15 @@ function createAlertDiagnostic(panel) {
     refresh();
   });
   addEventListener('pagehide', () => { tapped = null; details.open = false; status.textContent = ''; });
-  function watchDisplayedAlert() {
+  function watchDisplayedAlert(event) {
     clearInterval(poll);
     ++read;
     if (details.open && !details.hidden && document.visibilityState === 'visible') {
-      refresh();
+      refresh().then(() => {
+        if (event.type === 'toggle' && details.open && !details.hidden) {
+          details.scrollIntoView({ block: 'nearest' });
+        }
+      });
       poll = setInterval(refresh, 2000);
     } else {
       status.textContent = '';

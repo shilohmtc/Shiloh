@@ -95,16 +95,23 @@ for (const status of ['pending', 'missing', 'awaiting_client_confirmation']) {
 }
 
 
-for (const width of [390, 1440]) {
+async function useWorkspaceIcon(page) {
+  await page.route('**/calendar/pwa/icon-192.png*', route =>
+    route.fulfill({path:path.join(__dirname,'../public/assets/pwa/shiloh-pwa-192.png')}));
+}
+
+for (const width of [320, 390, 1440]) {
   test('device notification details use the current alert or its transient click at ' + width, async ({ page }, info) => {
     const { workspacePwaServiceWorkerScript } = require('../src/presentation/workspacePwa');
     const { appRelease } = require('../src/presentation/appRelease');
+    await useWorkspaceIcon(page);
     let allowed = true;
     await page.setViewportSize({ width, height: 900 });
     await page.route('**/calendar/pwa/push/config', route => route.fulfill({ json: { allowed, configured: true } }));
     await page.goto('/iframe.html?id=workspace-production-surfaces--compact-menu-notifications-on&viewMode=story');
     const panel = page.locator('[data-workspace-notifications]');
     await expect(panel).toBeVisible();
+    if (width === 320) await page.addStyleTag({content:'html{font-size:125%!important}'});
     await page.evaluate(script => {
       const handlers = {};
       const container = new EventTarget();
@@ -134,7 +141,9 @@ for (const width of [390, 1440]) {
           return { url: location.origin + path, postMessage(data) { posted = data; dispatch(data); } };
         } },
       };
+      let generic = false;
       const lookup = async url => {
+        if (generic) return new Response(null, {status:503});
         if (url !== '/calendar/pwa/push/pending') throw Error('Unexpected request');
         return Response.json({count:1,categories:['booking_request'],bookingRequestId:42,
           bookingRequestPreview:'Example client requested Example treatment.'});
@@ -147,6 +156,7 @@ for (const width of [390, 1440]) {
       };
       window.deviceProof = {
         wake: () => run('push'),
+        generic: () => { generic = true; return run('push'); },
         dismiss: () => current.close(),
         spoof: () => dispatch({ type:'SHILOH_ALERT_OUTCOME', outcome:'timeout', workerVersion:'2.1.0-local' }, {}),
         click: async () => { await run('notificationclick'); return { posted, route, dismissed: !current }; },
@@ -154,7 +164,8 @@ for (const width of [390, 1440]) {
     }, workspacePwaServiceWorkerScript());
     await page.addScriptTag({ content: workspacePwaClientScript() });
     const diagnostic = page.locator('.workspace-links [data-workspace-alert-diagnostic]');
-    const summary = diagnostic.getByText('Notification details on this device', { exact: true });
+    await expect(page.locator('[data-workspace-destination="problemReports"] + [data-workspace-alert-diagnostic]')).toHaveCount(1);
+    const summary = diagnostic.getByText('Notification troubleshooting', { exact: true });
     await summary.click();
     await expect(diagnostic).toContainText('Notification details are unavailable.');
     await summary.click();
@@ -163,6 +174,7 @@ for (const width of [390, 1440]) {
     const expected = 'Detailed preview shown · Worker ' + appRelease();
     await expect(diagnostic).toContainText(expected);
     await expect(diagnostic).not.toContainText('Example client');
+    await expect(diagnostic.locator('p')).toBeInViewport({ratio:1});
     await page.screenshot({ path: info.outputPath('notification-details-' + width + '.png') });
     await summary.click();
     await page.evaluate(() => { window.deviceProof.dismiss(); window.deviceProof.spoof(); });
@@ -177,6 +189,15 @@ for (const width of [390, 1440]) {
     });
     await summary.click();
     await expect(diagnostic).toContainText(expected);
+    await page.evaluate(() => window.deviceProof.generic());
+    const fallback = 'Preview lookup unavailable · Worker ' + appRelease();
+    await expect(diagnostic).toContainText(fallback);
+    await summary.click();
+    await page.evaluate(() => window.deviceProof.click());
+    await summary.press('Enter');
+    await expect(diagnostic).toContainText(fallback);
+    await expect(diagnostic.locator('p')).toBeInViewport({ratio:1});
+    await page.screenshot({path:info.outputPath('generic-alert-' + width + '.png')});
     await page.evaluate(() => dispatchEvent(new Event('pagehide')));
     await summary.click();
     await expect(diagnostic).toContainText('Notification details are unavailable.');
@@ -186,3 +207,20 @@ for (const width of [390, 1440]) {
     await expect(diagnostic).toBeHidden();
   });
 }
+
+test('Problem reports has in-page notification troubleshooting with keyboard return', async ({page},info) => {
+  await useWorkspaceIcon(page);
+  await page.setViewportSize({width:320,height:800});
+  await page.route('**/calendar/pwa/push/config', route => route.fulfill({json:{allowed:true,configured:true}}));
+  await page.goto('/iframe.html?id=workspace-problem-reports--staff-submission&viewMode=story');
+  const tools=page.locator('[data-report-notification-tools]');
+  await expect(tools).toBeAttached();
+  await page.addScriptTag({content:workspacePwaClientScript()});
+  const summary=tools.getByText('Notification troubleshooting',{exact:true});
+  await summary.press('Enter');
+  await expect(tools).toContainText('Notification details are unavailable');
+  await page.screenshot({path:info.outputPath('report-tools.png')});
+  await summary.press('Enter');
+  await expect(summary).toBeFocused();
+  await expect(tools.locator('details')).not.toHaveAttribute('open','');
+});

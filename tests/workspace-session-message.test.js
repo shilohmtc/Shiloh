@@ -24,7 +24,7 @@ test('Messages navigation recovers through existing sign-in without reading prot
     const response=await request(base+'/calendar/messages?view=attention',{redirect:'manual',headers:{Accept:'text/html',Cookie:cookie,'Sec-Fetch-Dest':'document'}});
     assert.equal(response.status,302);assert.equal(response.headers.get('location'),'/calendar/staff?reason=session');assert.match(response.headers.get('cache-control'),/no-store/);
     const signin=await request(base+response.headers.get('location'));const html=await signin.text();
-    assert.equal(signin.status,200);assert.match(html,/data-workspace-session-notice/);assert.match(html,/Sign in to continue/);assert.match(html,/Your Workspace sign-in is no longer active/);assert.doesNotMatch(html,/site timed out|\{"error":"Unauthorized"/i);
+    assert.equal(signin.status,200);assert.match(html,/data-workspace-session-notice/);assert.match(html,/Sign in to Shiloh Workspace/);assert.match(html,/Your session ended/);assert.doesNotMatch(html,/site timed out|\{"error":"Unauthorized"/i);
   }
   for(const options of [{headers:{Accept:'application/json'}},{headers:{Accept:'text/html','Sec-Fetch-Mode':'cors'}},{method:'POST',headers:{Accept:'text/html'}}]) {
     const response=await request(base+'/calendar/messages',{redirect:'manual',...options});assert.equal(response.status,401);assert.equal(response.headers.get('location'),null);assert.equal((await response.json()).error,'Unauthorized');

@@ -3675,8 +3675,7 @@ test('Workspace login uses simple wording on Phone and Desktop',async({page},tes
     await page.setViewportSize(viewport);
     await page.goto('/iframe.html?id=staff-passkey-sign-in--workspace-login&viewMode=story',{waitUntil:'networkidle'});
     const surface=page.locator('[data-workspace-login-story]');
-    await expect(surface.getByRole('heading',{name:'Shiloh Workspace'})).toBeVisible();
-    await expect(surface.getByText('Sign in to your Workspace.')).toBeVisible();
+    await expect(surface.getByRole('heading',{name:'Sign in to Shiloh Workspace',exact:true})).toBeVisible();
     await expect(surface.getByRole('button',{name:'Continue with device sign-in'})).toBeVisible();
     await expect(surface).not.toContainText('security tokens');
     await expect(surface).not.toContainText('canonical server-derived');
