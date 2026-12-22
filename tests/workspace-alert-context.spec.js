@@ -289,7 +289,27 @@ test('Workspace displays the build of the rendered document at enlarged text', a
     await expect(refresh).toHaveAccessibleName('Refresh Workspace Version 2.1.0 '+label);
     expect((await new AxeBuilder({page}).include('[data-workspace-refresh]').analyze()).violations).toEqual([]);
     await expect(refresh.locator('#workspace-build')).toHaveText(label);
-    await expect(refresh.locator('#workspace-build')).toBeInViewport({ratio:1});
+    // Check the full rendered text, including wrapped lines. IntersectionObserver
+    // rounds fractional container edges differently between Chromium builds.
+    const build = refresh.locator('#workspace-build');
+    await expect(build).toBeVisible();
+    const lines = await build.evaluate(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const drawer = node.closest('[data-workspace-navigation-drawer]').getBoundingClientRect();
+      const button = node.closest('button').getBoundingClientRect();
+      return Array.from(range.getClientRects(), rect => ({
+        inside: rect.width > 0 && rect.height > 0
+          && rect.left >= Math.max(0,drawer.left,button.left)
+          && rect.right <= Math.min(innerWidth,drawer.right,button.right)
+          && rect.top >= Math.max(0,drawer.top,button.top)
+          && rect.bottom <= Math.min(innerHeight,drawer.bottom,button.bottom),
+        uncovered: [rect.left+1,rect.left+rect.width/2,rect.right-1].every(x =>
+          node.contains(document.elementFromPoint(x,rect.top+rect.height/2))),
+      }));
+    });
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line).toEqual({inside:true,uncovered:true});
     expect(await refresh.evaluate(b=>b.scrollWidth<=b.clientWidth && b.scrollHeight<=b.clientHeight)).toBe(true);
     await page.screenshot({path:info.outputPath('build-'+width+'.png')});
   }
