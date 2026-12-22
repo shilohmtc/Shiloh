@@ -154,7 +154,7 @@ function createCalendarCreateBookingService({
               sv.price, sv.variable_price,
               visibility.owner_staff_id AS private_owner_staff_id
          FROM staff st
-         JOIN staff_services ss ON ss.staff_id = st.id
+         JOIN staff_services ss ON ss.new_bookings AND ss.staff_id = st.id
          JOIN services sv ON sv.id = ss.service_id
          LEFT JOIN service_categories sc ON sc.id = sv.category_id
          LEFT JOIN service_visibility_policies visibility
@@ -249,7 +249,7 @@ function createCalendarCreateBookingService({
               sv.price, sv.variable_price,
               visibility.owner_staff_id AS private_owner_staff_id
          FROM staff st
-         JOIN staff_services ss ON ss.staff_id = st.id
+         JOIN staff_services ss ON ss.new_bookings AND ss.staff_id = st.id
          JOIN services sv ON sv.id = ss.service_id
          LEFT JOIN service_categories sc ON sc.id = sv.category_id
          LEFT JOIN service_visibility_policies visibility

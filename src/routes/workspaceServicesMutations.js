@@ -149,6 +149,15 @@ function createWorkspaceServicesMutationRouter({
     }
   });
 
+  router.post('/:id/practitioners/:staffId/bookings', ...mutationChain, async (req,res,next) => {
+    try {
+      return res.json(await service.setTreatmentBookings({
+        adminId:req.staffBrowserSession?.adminId, serviceId:req.params.id, staffId:req.params.staffId,
+        enabled:req.body?.enabled, expectedRevision:req.body?.expectedRevision, requestId:req.body?.requestId,
+      }));
+    } catch (error) { return sendMutationError(error,req,res,next); }
+  });
+
   router.post('/:id/practitioners/:staffId/assign', ...mutationChain, async (req, res, next) => {
     try {
       const result = await service.assignPractitioner({

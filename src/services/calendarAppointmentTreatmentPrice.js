@@ -284,9 +284,9 @@ function createCalendarAppointmentTreatmentPriceService({ db = pool } = {}) {
       const mappings = await client.query(
         `SELECT staff_id
            FROM staff_services
-          WHERE service_id=$1 AND staff_id=ANY($2::bigint[])
+          WHERE service_id=$1 AND staff_id=ANY($2::bigint[]) AND (new_bookings OR service_id=$3)
           ORDER BY staff_id`,
-        [selectedServiceId, staffIds]
+        [selectedServiceId, staffIds, context.services[0].service_id]
       );
       const mapped = new Set(mappings.rows.map(row => Number(row.staff_id)));
       const missingStaffIds = staffIds.filter(staffId => !mapped.has(staffId));

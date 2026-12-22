@@ -17,7 +17,7 @@ async function getPublicServiceCatalogue() {
            SELECT 1
              FROM staff_services ss
              JOIN staff st ON st.id = ss.staff_id
-            WHERE ss.service_id = s.id
+            WHERE ss.new_bookings AND ss.service_id = s.id
               AND st.status = 'active'
               AND st.resource_type = 'practitioner'
               AND st.client_bookable = TRUE

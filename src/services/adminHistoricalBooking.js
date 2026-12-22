@@ -38,7 +38,7 @@ async function validateHistoricalState({ db = pool, clientId, staffId, serviceId
   const row = records.rows[0];
   if (!row) return { status: 'not_found', reply: 'The client, practitioner, or service could not be resolved from the canonical CRM.' };
   if (row.client_status !== 'active' || row.staff_status !== 'active' || row.service_status !== 'active') return { status: 'inactive', reply: 'The client, practitioner, and service must all still be active before a historical booking can be recorded.' };
-  const eligibility = await db.query(`SELECT 1 FROM staff_services WHERE staff_id=$1 AND service_id=$2 LIMIT 1`, [staffId, serviceId]);
+  const eligibility = await db.query(`SELECT 1 FROM staff_services WHERE new_bookings AND staff_id=$1 AND service_id=$2 LIMIT 1`, [staffId, serviceId]);
   if (!eligibility.rowCount) return { status: 'not_eligible', reply: `${row.staff_name} is not mapped as eligible for ${row.service_name}. Nothing was written.` };
   const totalMinutes = Number(row.duration_minutes || 0) + Number(row.processing_time_minutes || 0) + Number(row.extra_time_minutes || 0);
   if (totalMinutes <= 0) return { status: 'invalid_duration', reply: `${row.service_name} does not have a usable duration. Nothing was written.` };
@@ -107,7 +107,7 @@ async function confirmHistoricalAdminBooking(admin) {
       await db.query(`DELETE FROM admin_booking_sessions WHERE admin_id=$1`, [admin.id]); await db.query('COMMIT');
       return { status: 'not_historical', reply: 'That time is not in the past. Use the normal booking flow instead.' };
     }
-    const eligibility = await db.query(`SELECT 1 FROM staff_services WHERE staff_id=$1 AND service_id=$2 LIMIT 1`, [session.staff_id, session.service_id]);
+    const eligibility = await db.query(`SELECT 1 FROM staff_services WHERE new_bookings AND staff_id=$1 AND service_id=$2 LIMIT 1`, [session.staff_id, session.service_id]);
     if (!eligibility.rowCount) { await db.query(`DELETE FROM admin_booking_sessions WHERE admin_id=$1`, [admin.id]); await db.query('COMMIT'); return { status: 'eligibility_changed', reply: 'Practitioner/service eligibility changed. Nothing was created.' }; }
     const clinic = await checkClinicHours({ db, locationId: session.location_id, startsAt: session.starts_at, endsAt: session.ends_at });
     const schedule = await checkAuthoritativeSchedule({ db, staffId: session.staff_id, locationId: session.location_id, startsAt: session.starts_at, endsAt: session.ends_at });

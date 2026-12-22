@@ -159,7 +159,7 @@ function createMyShilohWelcomeVoucherService({ db = pool, now = () => new Date()
          FROM staff_services ss
          JOIN services s ON s.id=ss.service_id
          JOIN staff st ON st.id=ss.staff_id
-        WHERE s.status='active'
+        WHERE ss.new_bookings AND s.status='active'
           AND st.status='active'
           AND st.resource_type='practitioner'
           AND st.client_bookable=TRUE

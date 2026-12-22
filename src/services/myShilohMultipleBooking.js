@@ -132,7 +132,7 @@ function createMyShilohMultipleBookingService({
     for (const item of items) {
       const found = await queryable.query(`SELECT s.id,s.name,s.price,s.duration_minutes,s.processing_time_minutes,s.extra_time_minutes,s.external_source,s.external_id,sc.name AS category_name,
           st.id AS staff_id,st.display_name AS staff_name
-        FROM services s JOIN staff_services ss ON ss.service_id=s.id JOIN staff st ON st.id=ss.staff_id LEFT JOIN service_categories sc ON sc.id=s.category_id
+        FROM services s JOIN staff_services ss ON ss.new_bookings AND ss.service_id=s.id JOIN staff st ON st.id=ss.staff_id LEFT JOIN service_categories sc ON sc.id=s.category_id
         WHERE s.id=$1 AND st.id=$2 AND s.status='active' AND st.status='active'
           AND st.resource_type='practitioner' AND st.client_bookable=TRUE
           AND COALESCE(st.business_role,'') <> 'tenant_practitioner'

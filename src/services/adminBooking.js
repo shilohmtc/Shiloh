@@ -341,7 +341,7 @@ async function confirmAdminBooking(admin, options = {}) {
       return { status: "past_time", reply: "The pending booking time has already passed, so it was discarded. Please start again with a future time." };
     }
 
-    const eligibility = await db.query(`SELECT 1 FROM staff_services WHERE staff_id = $1 AND service_id = $2 LIMIT 1`, [session.staff_id, session.service_id]);
+    const eligibility = await db.query(`SELECT 1 FROM staff_services WHERE new_bookings AND staff_id = $1 AND service_id = $2 LIMIT 1`, [session.staff_id, session.service_id]);
     if (!eligibility.rowCount) {
       await db.query(`DELETE FROM admin_booking_sessions WHERE admin_id = $1`, [admin.id]);
       await db.query("COMMIT");
@@ -527,7 +527,7 @@ async function confirmCalendarV2Booking(admin, options = {}) {
     }
 
     const eligibility = await db.query(
-      `SELECT 1 FROM staff_services WHERE staff_id = $1 AND service_id = $2 LIMIT 1`,
+      `SELECT 1 FROM staff_services WHERE new_bookings AND staff_id = $1 AND service_id = $2 LIMIT 1`,
       [session.staff_id, session.service_id]
     );
     if (!eligibility.rowCount) {

@@ -160,7 +160,7 @@ async function resolveFoundation(db = pool) {
     SELECT st.id, st.display_name, st.status, st.resource_type, st.client_bookable
       FROM staff_services ss
       JOIN staff st ON st.id=ss.staff_id
-     WHERE ss.service_id=$1
+     WHERE ss.new_bookings AND ss.service_id=$1
      ORDER BY st.id
   `, [service.id]);
   const staff = staffResult.rows;

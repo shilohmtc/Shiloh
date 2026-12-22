@@ -18,7 +18,7 @@ async function listEligibleReplacementServices(queryable, { appointmentId, curre
              AND ast.staff_id IS NOT NULL
              AND NOT EXISTS (
                SELECT 1 FROM staff_services ss
-                WHERE ss.staff_id=ast.staff_id AND ss.service_id=s.id
+                WHERE ss.new_bookings AND ss.staff_id=ast.staff_id AND ss.service_id=s.id
              )
         )
       ORDER BY s.name,s.id`,

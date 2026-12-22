@@ -343,7 +343,7 @@ function createMyShilohBookingService({
         `SELECT DISTINCT ss.service_id
            FROM staff_services ss
            JOIN staff st ON st.id=ss.staff_id
-          WHERE ss.service_id = ANY($1::bigint[])
+          WHERE ss.new_bookings AND ss.service_id = ANY($1::bigint[])
             AND st.status='active'
             AND st.resource_type='practitioner'
             AND st.client_bookable=TRUE
@@ -370,7 +370,7 @@ function createMyShilohBookingService({
       FROM services s WHERE s.status='active' AND s.external_source='shiloh_special'
         AND s.external_id='couples-massage-v1' AND COALESCE(s.variable_price,FALSE)=FALSE AND s.price>0
         AND (SELECT COUNT(DISTINCT st.id) FROM staff_services ss JOIN staff st ON st.id=ss.staff_id
-          WHERE ss.service_id=s.id AND st.status='active' AND st.resource_type='practitioner'
+          WHERE ss.new_bookings AND ss.service_id=s.id AND st.status='active' AND st.resource_type='practitioner'
             AND st.client_bookable=TRUE AND COALESCE(st.business_role,'')<>'tenant_practitioner')>=2`);
     return [...ordinary, ...named.rows.map(row => ({ id:Number(row.id),name:row.name,
       duration:`${Number(row.duration_minutes)+Number(row.processing_time_minutes||0)+Number(row.extra_time_minutes||0)} min`,

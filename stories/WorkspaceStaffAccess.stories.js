@@ -77,3 +77,15 @@ export const StaffDetail = {
     services: [{ name: 'Sports Massage' }], access: null,
   })),
 };
+
+export const TreatmentBookings = {
+  render: () => productionSurface(staffPresentation.renderStaffDetailPage({
+    authority, manageAllowed:true, accessManageAllowed:true, access:null,
+    staff:{id:1,display_name:'Robin Example',status:'active',resource_type:'practitioner',scheduling_type:'regular',client_bookable:true,business_role:'employee_practitioner'},
+    services:[{name:'Sports massage'},{name:'Back and shoulder treatment'}],
+    bookingPairs:['Sports massage','Back and shoulder treatment'].map((name,i)=>({
+      staff_id:1,service_id:5+i,name,display_name:'Robin Example',duration_minutes:i?45:60,
+      new_bookings:!i,booking_revision:'11111111-1111-1111-1111-111111111111',
+    })),
+  })),
+};
