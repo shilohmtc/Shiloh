@@ -203,16 +203,29 @@ function createAlertDiagnostic(panel) {
   details.hidden = true;
   details.append(summary, status);
   details.dataset.workspaceAlertDiagnostic = '';
-  // The tap outcome lives only on the landing page. Keep a disclosure
-  // under Problem reports there too, so opening it needs no navigation.
   const reportTools = document.querySelector('[data-report-notification-tools]');
-  const reports = links.querySelector('[data-workspace-destination="problemReports"]');
   if (reportTools) reportTools.append(details);
-  else if (reports) {
-    details.style.marginInlineStart = '16px';
-    reports.after(details);
-  } else links.append(details);
+  status.setAttribute('role', 'status');
+  // One same-tab journey only. Never transfer notification text, IDs or URLs.
+  const key = 'shiloh.reportAlert';
   let tapped = null;
+  let permitted = false;
+  const recent = value => validAlertDiagnostic(value) && Number.isFinite(value.until)
+    && value.until > Date.now() && value.until <= Date.now() + 60000;
+  try {
+    const raw = sessionStorage.getItem(key);
+    sessionStorage.removeItem(key);
+    if (reportTools && raw) {
+      const value = JSON.parse(raw);
+      if (recent(value)) tapped = value;
+    }
+  } catch { /* Storage is optional. Displayed alerts still work. */ }
+  links.addEventListener('click', event => {
+    if (!permitted || !recent(tapped) || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest('a[data-workspace-destination="problemReports"]');
+    if (link?.href !== location.origin + '/calendar/problem-reports') return;
+    try { sessionStorage.setItem(key, JSON.stringify(tapped)); } catch { /* Keep navigation available. */ }
+  }, true);
   let read = 0;
   let poll;
   async function refresh() {
@@ -228,7 +241,7 @@ function createAlertDiagnostic(panel) {
     } catch { /* Some browsers cannot enumerate displayed notifications. */ }
     if (read !== revision || !details.open || details.hidden) return;
     if (active) tapped = null;
-    const record = active || tapped;
+    const record = active || (recent(tapped) ? tapped : null);
     status.textContent = validAlertDiagnostic(record)
       ? ALERT_OUTCOMES[record.outcome] + ' · Worker ' + record.workerVersion
       : unavailable;
@@ -236,7 +249,7 @@ function createAlertDiagnostic(panel) {
   navigator.serviceWorker?.addEventListener('message', event => {
     if (event.origin !== location.origin || !event.source || event.source !== navigator.serviceWorker.controller
       || event.data?.type !== 'SHILOH_ALERT_OUTCOME' || !validAlertDiagnostic(event.data)) return;
-    tapped = { outcome: event.data.outcome, workerVersion: event.data.workerVersion };
+    tapped = { outcome: event.data.outcome, workerVersion: event.data.workerVersion, until: Date.now() + 60000 };
     refresh();
   });
   addEventListener('pagehide', () => { tapped = null; details.open = false; status.textContent = ''; });
@@ -257,7 +270,8 @@ function createAlertDiagnostic(panel) {
   details.addEventListener('toggle', watchDisplayedAlert);
   document.addEventListener('visibilitychange', watchDisplayedAlert);
   return function setAllowed(allowed) {
-    details.hidden = !allowed;
+    permitted = allowed;
+    details.hidden = !allowed || !reportTools;
     if (!allowed) { tapped = null; details.open = false; status.textContent = ''; }
     else refresh();
   };

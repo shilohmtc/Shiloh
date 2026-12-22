@@ -112,7 +112,7 @@ for (const width of [320, 390, 1440]) {
     const panel = page.locator('[data-workspace-notifications]');
     await expect(panel).toBeVisible();
     if (width === 320) await page.addStyleTag({content:'html{font-size:125%!important}'});
-    await page.evaluate(script => {
+    const installFixture = script => {
       const handlers = {};
       const container = new EventTarget();
       const controller = {};
@@ -161,11 +161,43 @@ for (const width of [320, 390, 1440]) {
         spoof: () => dispatch({ type:'SHILOH_ALERT_OUTCOME', outcome:'timeout', workerVersion:'2.1.0-local' }, {}),
         click: async () => { await run('notificationclick'); return { posted, route, dismissed: !current }; },
       };
-    }, workspacePwaServiceWorkerScript());
+    };
+    await page.evaluate(installFixture, workspacePwaServiceWorkerScript());
     await page.addScriptTag({ content: workspacePwaClientScript() });
-    const diagnostic = page.locator('.workspace-links [data-workspace-alert-diagnostic]');
-    await expect(page.locator('[data-workspace-destination="problemReports"] + [data-workspace-alert-diagnostic]')).toHaveCount(1);
+    const drawer = page.locator('[data-workspace-navigation-drawer]');
+    await expect(drawer.getByRole('switch')).toBeVisible();
+    await expect(drawer.locator('[data-workspace-alert-diagnostic]')).toHaveCount(0);
+    await expect(drawer).not.toContainText('Notification troubleshooting');
+    const reports = drawer.getByRole('link',{name:'Problem reports'});
+    await reports.scrollIntoViewIfNeeded();
+    await page.screenshot({path:info.outputPath('drawer-' + width + '.png')});
+
+    const {createWorkspacePwaHtmlMiddleware} = require('../src/routes/workspacePwa');
+    const {renderProblemReportsPage} = require('../src/presentation/workspaceProblemReportsUx');
+    const res = {getHeader:name => name==='Content-Type'?'text/html':'',send:html=>html};
+    createWorkspacePwaHtmlMiddleware()({method:'GET',path:'/problem-reports',headers:{
+      'user-agent':width<700?'Android':'Desktop',
+    }},res,()=>{});
+    const html = res.send(renderProblemReportsPage({model:{
+      displayName:'Synthetic Staff',canManage:width>700,canSubmit:true,reports:[],
+    }}));
+    await page.route('**/calendar/problem-reports', route=>route.fulfill({contentType:'text/html',body:html}));
+    await page.route('**/calendar/pwa/client.js*', route=>route.fulfill({contentType:'application/javascript',body:workspacePwaClientScript()}));
+    await page.route('**/calendar/problem-reports/client.js', route=>route.fulfill({contentType:'application/javascript',body:''}));
+    await page.route('**/calendar/workspace/nav.js', route=>route.fulfill({contentType:'application/javascript',body:''}));
+    await page.addInitScript(installFixture, workspacePwaServiceWorkerScript());
+    await page.evaluate(async()=>{await window.deviceProof.generic();await window.deviceProof.click();});
+    await reports.click();
+    await expect(page).toHaveURL(/\/calendar\/problem-reports$/);
+    await expect(drawer.locator('[data-workspace-alert-diagnostic]')).toHaveCount(0);
+    await expect(page.getByRole('link',{name:'Back to Dashboard'})).toHaveAttribute('href','/calendar/workspace');
+    const diagnostic = page.locator('main [data-workspace-alert-diagnostic]');
     const summary = diagnostic.getByText('Notification troubleshooting', { exact: true });
+    await summary.press('Enter');
+    await expect(diagnostic).toContainText('Preview lookup unavailable · Worker ' + appRelease());
+    expect(await page.evaluate(()=>sessionStorage.getItem('shiloh.reportAlert'))).toBeNull();
+    await page.screenshot({path:info.outputPath('after-tap-' + width + '.png')});
+    await page.reload();
     await summary.click();
     await expect(diagnostic).toContainText('Notification details are unavailable.');
     await summary.click();
@@ -219,8 +251,66 @@ test('Problem reports has in-page notification troubleshooting with keyboard ret
   const summary=tools.getByText('Notification troubleshooting',{exact:true});
   await summary.press('Enter');
   await expect(tools).toContainText('Notification details are unavailable');
+  expect((await new AxeBuilder({page}).include('[data-report-notification-tools]').analyze()).violations).toEqual([]);
   await page.screenshot({path:info.outputPath('report-tools.png')});
   await summary.press('Enter');
   await expect(summary).toBeFocused();
   await expect(tools.locator('details')).not.toHaveAttribute('open','');
+});
+
+test('Workspace displays the build of the rendered document at enlarged text', async ({page},info) => {
+  const {renderWorkspaceNavigation, workspaceShellStyles} = require('../src/presentation/workspaceShell');
+  const {workspaceIconClientScript} = require('../src/presentation/workspaceIconClient');
+  const original=process.env.RENDER_GIT_COMMIT;
+  function render(commit) {
+    try {
+      process.env.RENDER_GIT_COMMIT=commit;
+      return renderWorkspaceNavigation({active:'dashboard',problemReportsHref:'/calendar/problem-reports'});
+    } finally {
+      if (original===undefined) delete process.env.RENDER_GIT_COMMIT;
+      else process.env.RENDER_GIT_COMMIT=original;
+    }
+  }
+  const first=render('123abcd'+'0'.repeat(33)), second=render('abc9876'+'0'.repeat(33));
+  await useWorkspaceIcon(page);
+  for (const [width, markup, label] of [[320,first,'Build 123abcd'],[360,second,'Build abc9876'],[390,render('invalid'),'Local build'],[1440,second,'Build abc9876']]) {
+    await page.setViewportSize({width,height:850});
+    await page.goto('/iframe.html?id=workspace-production-surfaces--compact-menu-notifications-on&viewMode=story');
+    await expect(page.locator('[data-workspace-navigation-drawer]')).toBeVisible();
+    await page.evaluate(html=>{
+      const drawer=document.querySelector('[data-workspace-navigation-drawer]');
+      const template=document.createElement('template');
+      template.innerHTML=html;
+      drawer.querySelector('[data-workspace-refresh]').replaceWith(template.content.querySelector('[data-workspace-refresh]'));
+    },markup);
+    await page.addStyleTag({content:workspaceShellStyles()+'html{font-size:125%!important}'});
+    await page.addScriptTag({content:workspaceIconClientScript()});
+    const refresh=page.locator('[data-workspace-refresh]');
+    await expect(refresh).toHaveAccessibleName('Refresh Workspace Version 2.1.0 '+label);
+    expect((await new AxeBuilder({page}).include('[data-workspace-refresh]').analyze()).violations).toEqual([]);
+    await expect(refresh.locator('#workspace-build')).toHaveText(label);
+    // Check the full rendered text, including wrapped lines. IntersectionObserver
+    // rounds fractional container edges differently between Chromium builds.
+    const build = refresh.locator('#workspace-build');
+    await expect(build).toBeVisible();
+    const lines = await build.evaluate(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const drawer = node.closest('[data-workspace-navigation-drawer]').getBoundingClientRect();
+      const button = node.closest('button').getBoundingClientRect();
+      return Array.from(range.getClientRects(), rect => ({
+        inside: rect.width > 0 && rect.height > 0
+          && rect.left >= Math.max(0,drawer.left,button.left)
+          && rect.right <= Math.min(innerWidth,drawer.right,button.right)
+          && rect.top >= Math.max(0,drawer.top,button.top)
+          && rect.bottom <= Math.min(innerHeight,drawer.bottom,button.bottom),
+        uncovered: [rect.left+1,rect.left+rect.width/2,rect.right-1].every(x =>
+          node.contains(document.elementFromPoint(x,rect.top+rect.height/2))),
+      }));
+    });
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line).toEqual({inside:true,uncovered:true});
+    expect(await refresh.evaluate(b=>b.scrollWidth<=b.clientWidth && b.scrollHeight<=b.clientHeight)).toBe(true);
+    await page.screenshot({path:info.outputPath('build-'+width+'.png')});
+  }
 });

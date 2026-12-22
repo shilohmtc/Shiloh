@@ -539,7 +539,7 @@ async function main() {
           assert.ok(metrics.minNavTargetHeight >= 44, `${name} has a drawer target below 44px`);
           assert.equal(metrics.accountFooterVisible, true, `${name} does not show the account footer in the open drawer`);
           assert.equal(await evaluate(cdp, "document.querySelector('[data-app-version]').textContent.trim()"), 'Version 2.1.0');
-          assert.match(metrics.accountFooterText, /Signed in as\s*Clinic Owner\s*Refresh Workspace\s*Version 2\.1\.0\s*Sign out/);
+          assert.match(metrics.accountFooterText, /Signed in as\s*Clinic Owner\s*Refresh Workspace\s*Version 2\.1\.0\s*(?:Local build|Build [a-f0-9]{7})\s*Sign out/);
           assert.equal(metrics.hasNotificationsToggle,true, `${name} is missing the Workspace notifications control`);
         } else {
           assert.equal(metrics.drawerOpen, false);

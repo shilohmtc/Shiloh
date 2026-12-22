@@ -26,7 +26,7 @@ test('Workspace refresh keeps cancelled edits and offline pages, and icons prese
 
       await report.scrollIntoViewIfNeeded();
       await page.screenshot({ path: testInfo.outputPath(`workspace-badge-${viewport.name}-${iconsFirst ? 'icons-first' : 'badge-first'}.png`), fullPage: true });
-      const refresh = page.getByRole('button', { name: `Refresh Workspace Version ${APP_VERSION}`, exact: true });
+      const refresh = page.getByRole('button', { name: `Refresh Workspace Version ${APP_VERSION} Local build`, exact: true });
       await refresh.scrollIntoViewIfNeeded();
       const size = await refresh.boundingBox();
       expect(size.height).toBeGreaterThanOrEqual(44);
