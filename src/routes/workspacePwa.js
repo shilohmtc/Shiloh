@@ -30,6 +30,7 @@ const HTML_PATH_PREFIXES = Object.freeze([
   '/team',
   '/services',
   '/reports',
+  '/problem-reports',
   '/clinic-hours',
   '/read-only',
   '/book',
