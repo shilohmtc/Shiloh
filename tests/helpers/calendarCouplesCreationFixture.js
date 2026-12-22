@@ -47,6 +47,8 @@ async function createFixture({ nativeUrl = process.env.TEST_CALENDAR_COUPLES_DAT
       (81,'Synthetic Swedish',590,90,'active',NULL,NULL);
     INSERT INTO staff_services VALUES(11,81),(12,81),(13,81);
   `);
+  const treatmentMigration = require('./treatmentMigration');
+  await sql.exec(treatmentMigration(nativeUrl ? (await db.query('SELECT current_schema() AS name')).rows[0].name : 'public'));
   if (morningOffer) {
     await sql.exec(`CREATE TABLE client_contacts(client_id bigint,contact_type text,normalized_value text);
       CREATE TABLE admin_booking_sessions(admin_id bigint);

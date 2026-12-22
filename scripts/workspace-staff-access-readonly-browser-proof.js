@@ -247,6 +247,7 @@ async function main() {
   app.use('/calendar/team', createWorkspaceStaffRouter({
     env: ENV,
     sessionService,
+    bookingService: { bookingPairs: async () => [] },
     service: staffService,
     accessService,
     accessPolicyService,

@@ -37,6 +37,7 @@ async function setup(t,{db:externalDb=null,morningOffer=false,start=START}={}) {
   await query(fs.readFileSync('migrations/108_workspace_booking_request_resolution.sql','utf8'));
   await query(fs.readFileSync('migrations/159_booking_request_reception_planning.sql','utf8'));
   await query(fs.readFileSync('migrations/163_client_planning_requests.sql','utf8'));
+  await query(require('./treatmentMigration')(externalDb ? 'couples_request_proof' : 'public'));
   if(morningOffer){
     await query(`CREATE TABLE admin_booking_sessions(admin_id bigint);
       CREATE TABLE booking_payment_accounts(id bigint PRIMARY KEY,appointment_id bigint);

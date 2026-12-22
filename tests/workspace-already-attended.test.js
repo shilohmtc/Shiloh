@@ -22,7 +22,7 @@ async function setup(t) {
     CREATE TABLE appointment_groups(id bigint,source text,group_type text,final_total numeric);
     CREATE TABLE staff_operational_team_members(staff_id bigint,team_id bigint,active boolean);
     CREATE TABLE staff_operational_teams(id bigint,display_name text,active boolean);
-    CREATE TABLE staff_services(staff_id bigint,service_id bigint);
+    CREATE TABLE staff_services(staff_id bigint,service_id bigint,new_bookings boolean NOT NULL DEFAULT true,booking_revision uuid NOT NULL DEFAULT gen_random_uuid());
     CREATE TABLE appointment_booking_approvals(appointment_id bigint PRIMARY KEY,approver_staff_id bigint,status text,requested_at timestamptz,requested_revision timestamptz,requested_client_id bigint,requested_crm_v2_client_id bigint,requested_location_id bigint,requested_staff_id bigint,requested_staff_ids bigint[],requested_service_id bigint,requested_service_ids bigint[],requested_starts_at timestamptz,requested_ends_at timestamptz,decided_at timestamptz,decided_by_admin_id bigint,decision_note text,updated_at timestamptz,proposal_version int DEFAULT 0,proposal_expires_at timestamptz,proposed_staff_id bigint,proposed_starts_at timestamptz,proposed_ends_at timestamptz,planning_started_at timestamptz,client_occasion_note text,client_special_occasion boolean);
     CREATE TABLE appointment_status_history(appointment_id bigint,from_status text,to_status text,changed_by text,reason text);
     CREATE TABLE appointment_lifecycle(appointment_id bigint,status text,updated_at timestamptz);
