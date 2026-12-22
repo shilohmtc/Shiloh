@@ -286,7 +286,8 @@ test('Workspace displays the build of the rendered document at enlarged text', a
     await page.addStyleTag({content:workspaceShellStyles()+'html{font-size:125%!important}'});
     await page.addScriptTag({content:workspaceIconClientScript()});
     const refresh=page.locator('[data-workspace-refresh]');
-    await expect(refresh).toHaveAccessibleDescription(label);
+    await expect(refresh).toHaveAccessibleName('Refresh Workspace Version 2.1.0 '+label);
+    expect((await new AxeBuilder({page}).include('[data-workspace-refresh]').analyze()).violations).toEqual([]);
     await expect(refresh.locator('#workspace-build')).toHaveText(label);
     await expect(refresh.locator('#workspace-build')).toBeInViewport({ratio:1});
     expect(await refresh.evaluate(b=>b.scrollWidth<=b.clientWidth && b.scrollHeight<=b.clientHeight)).toBe(true);
