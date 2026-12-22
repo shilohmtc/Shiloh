@@ -89,7 +89,7 @@ test('client home escape clears stale booking intent before rendering home', () 
 });
 
 test('client service browsing is CRM-backed and restricted to client-bookable practitioners', () => {
-  assert.match(source, /JOIN staff_services ss ON ss\.service_id = s\.id/);
+  assert.match(source, /JOIN staff_services ss ON ss\.new_bookings AND ss\.service_id = s\.id/);
   assert.match(source, /JOIN staff st ON st\.id = ss\.staff_id/);
   assert.match(source, /s\.status = 'active'/);
   assert.match(source, /st\.status = 'active'/);

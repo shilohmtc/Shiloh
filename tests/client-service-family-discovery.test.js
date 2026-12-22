@@ -39,7 +39,7 @@ test('family treatment prompt is client-friendly at the presentation boundary', 
 });
 
 test('family queries remain CRM-backed, active-only and client-bookable', () => {
-  assert.match(familySource, /JOIN staff_services ss ON ss\.service_id = s\.id/);
+  assert.match(familySource, /JOIN staff_services ss ON ss\.new_bookings AND ss\.service_id = s\.id/);
   assert.match(familySource, /s\.status = 'active'/);
   assert.match(familySource, /st\.status = 'active'/);
   assert.match(familySource, /st\.client_bookable = TRUE/);

@@ -13,7 +13,7 @@ const {
 
 test('service browsing starts with CRM-backed categories scoped to client-bookable practitioners', () => {
   assert.match(source, /async function listClientBookableCategories\(\)/);
-  assert.match(source, /JOIN staff_services ss ON ss\.service_id = s\.id/);
+  assert.match(source, /JOIN staff_services ss ON ss\.new_bookings AND ss\.service_id = s\.id/);
   assert.match(source, /st\.client_bookable = TRUE/);
   assert.match(source, /COUNT\(DISTINCT s\.id\)::int AS service_count/);
   assert.match(source, /return \{ handled: true, interactive: categoryPageInteractive\(categories, 1\) \}/);
