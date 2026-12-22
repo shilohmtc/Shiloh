@@ -254,7 +254,7 @@ function createCalendarMultiServiceBookingService({
                   st.id AS staff_id,st.display_name AS staff_name,st.status AS staff_status
              FROM services sv
              LEFT JOIN service_categories sc ON sc.id=sv.category_id
-             JOIN staff_services ss ON ss.service_id=sv.id
+             JOIN staff_services ss ON ss.new_bookings AND ss.service_id=sv.id
              JOIN staff st ON st.id=ss.staff_id
             WHERE sv.id=$1 AND st.id=$2
             LIMIT 1 FOR SHARE OF sv,st`,

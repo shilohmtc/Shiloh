@@ -212,7 +212,7 @@ function catalogueIssues(service) {
 
 function projectBookingEligibility(service, assignedStaff = null) {
   const count = Array.isArray(assignedStaff)
-    ? assignedStaff.filter(item => item.status === 'active' && item.client_bookable === true).length
+    ? assignedStaff.filter(item => item.status === 'active' && item.client_bookable === true && item.new_bookings !== false).length
     : Number(service?.client_bookable_staff_count || 0);
   const issues = catalogueIssues(service);
   return {
@@ -351,7 +351,7 @@ function createWorkspaceServicesService({ db = pool } = {}) {
                  JOIN staff st ON st.id=ss.staff_id
                 WHERE ss.service_id=svc.id
                   AND st.status='active'
-                  AND st.client_bookable=TRUE) AS client_bookable_staff_count
+                  AND ss.new_bookings AND st.client_bookable=TRUE) AS client_bookable_staff_count
          FROM services svc
          LEFT JOIN service_categories sc ON sc.id=svc.category_id
          LEFT JOIN service_visibility_policies visibility ON visibility.service_id=svc.id
@@ -403,7 +403,7 @@ function createWorkspaceServicesService({ db = pool } = {}) {
   async function readAssignedStaff(queryable, serviceId) {
     const staffResult = await queryable.query(
       `/* workspaceServices:staff */
-       SELECT st.id, st.display_name, st.resource_type, st.status, st.client_bookable
+       SELECT st.id, st.display_name, st.resource_type, st.status, st.client_bookable, ss.new_bookings
          FROM staff_services ss
          JOIN staff st ON st.id=ss.staff_id
         WHERE ss.service_id=$1
@@ -750,6 +750,80 @@ function createWorkspaceServicesService({ db = pool } = {}) {
     return requireCanonicalPractitioner(client, staffId, { activeOnly: true });
   }
 
+  // Booking availability can only narrow an existing mapping. Never create
+  // a relationship, change client_bookable, or replace a sign-in permission.
+  async function bookingOwner(client, adminId, lock = false) {
+    const id = positiveId(adminId);
+    if (!id) return null;
+    const result = await client.query(
+      `SELECT a.id,a.active admin_active,a.staff_id,a.business_role,a.service_scope,
+              a.permissions,s.status staff_status
+         FROM staff_admin_accounts a LEFT JOIN staff s ON s.id=a.staff_id
+        WHERE a.id=$1 AND a.active AND a.business_role='owner'
+          AND a.calendar_scope='all_business' AND a.service_scope='all_services'
+        ${lock ? 'FOR SHARE OF a' : ''}`, [id]);
+    const operator = evaluateServicesManageAuthority(result.rows);
+    if (!operator || !evaluateServicesReadAuthority(result.rows)
+      || operator.permissions['staff:manage'] !== true || operator.permissions['staff:view'] !== true) return null;
+    return operator;
+  }
+
+  const pairSelect = `SELECT ss.staff_id,ss.service_id,ss.new_bookings,ss.booking_revision,
+                             st.display_name,svc.name,svc.duration_minutes
+    FROM staff_services ss
+    JOIN services svc ON svc.id=ss.service_id
+    JOIN staff st ON st.id=ss.staff_id
+   WHERE st.status='active' AND st.resource_type='practitioner'
+     AND st.business_role='employee_practitioner'
+     AND svc.status='active' AND svc.deleted_at IS NULL
+     AND NOT EXISTS (SELECT 1 FROM service_visibility_policies v
+                     WHERE v.service_id=svc.id AND v.owner_staff_id IS NOT NULL)
+     AND NOT EXISTS (SELECT 1 FROM service_packages p WHERE p.session_service_id=svc.id)
+     AND NOT EXISTS (SELECT 1 FROM staff_admin_accounts t
+                     WHERE t.staff_id=st.id AND t.active AND t.business_role='tenant_practitioner')`;
+
+  async function bookingPairs({adminId,staffId,serviceId}) {
+    if (!await bookingOwner(db,adminId)) return [];
+    const target = positiveId(staffId ?? serviceId);
+    if (!target || (staffId != null) === (serviceId != null)) return [];
+    const result = await db.query(pairSelect +
+      (staffId != null ? ' AND ss.staff_id=$1' : ' AND ss.service_id=$1') +
+      ' ORDER BY LOWER(svc.name),LOWER(st.display_name),ss.service_id,ss.staff_id', [target]);
+    return result.rows;
+  }
+
+  async function setTreatmentBookings({adminId,staffId,serviceId,enabled,expectedRevision,requestId}) {
+    const sid = positiveId(serviceId), pid = positiveId(staffId);
+    const operation = requireRequestId(requestId);
+    if (!sid || !pid || typeof enabled !== 'boolean' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(String(expectedRevision))) {
+      throw new WorkspaceServicesError('INVALID_BOOKING_SETTING','Refresh the treatment list.',400);
+    }
+    const client = await db.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', ['workspace-service:'+sid]);
+      const operator = await bookingOwner(client,adminId,true);
+      if (!operator) throw new WorkspaceServicesError('BOOKING_SETTING_FORBIDDEN','You cannot change treatment availability.',403);
+      const current = await client.query(pairSelect +
+        ' AND ss.staff_id=$1 AND ss.service_id=$2 FOR UPDATE OF svc,st,ss', [pid,sid]);
+      const row = current.rows[0];
+      if (!row || row.booking_revision !== expectedRevision || row.new_bookings === enabled) {
+        throw new WorkspaceServicesError('STALE_BOOKING_SETTING','Assignment changed. Reload before trying again.',409);
+      }
+      const result = await client.query(
+        'UPDATE staff_services SET new_bookings=$3, booking_revision=gen_random_uuid() WHERE staff_id=$1 AND service_id=$2 AND booking_revision=$4 RETURNING booking_revision',
+        [pid,sid,enabled,expectedRevision]);
+      if (result.rows.length !== 1) throw new WorkspaceServicesError('STALE_BOOKING_SETTING','Reload this assignment.',409);
+      await audit(client,operator,'workspace.treatment_booking_changed',sid,
+        {staffId:pid,requestId:operation,previous:row.new_bookings,enabled});
+      await client.query('COMMIT');
+      return {enabled,revision:result.rows[0].booking_revision};
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally { client.release(); }
+  }
+
   async function assignPractitioner({ adminId, serviceId, staffId, expectedRevision, requestId } = {}) {
     const practitionerId = positiveId(staffId);
     return inMutation({
@@ -817,6 +891,8 @@ function createWorkspaceServicesService({ db = pool } = {}) {
     updateCustomerDescription,
     setServiceStatus,
     deleteService,
+    bookingPairs,
+    setTreatmentBookings,
     assignPractitioner,
     unassignPractitioner,
   };

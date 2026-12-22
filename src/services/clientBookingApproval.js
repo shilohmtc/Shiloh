@@ -246,7 +246,7 @@ async function canonicalWindowAvailable(db, {
   const resource = await db.query(`
     SELECT st.id AS staff_id,st.display_name,st.status AS staff_status,st.resource_type,
            s.id AS service_id,s.status AS service_status,l.id AS location_id,l.status AS location_status,
-           EXISTS(SELECT 1 FROM staff_services ss WHERE ss.staff_id=st.id AND ss.service_id=s.id) AS eligible
+           EXISTS(SELECT 1 FROM staff_services ss WHERE ss.new_bookings AND ss.staff_id=st.id AND ss.service_id=s.id FOR SHARE OF ss) AS eligible
       FROM staff st CROSS JOIN services s CROSS JOIN locations l
      WHERE st.id=$1 AND s.id=$2 AND l.id=$3`, [staffId, serviceId, locationId]);
   const canonical = resource.rows?.[0];

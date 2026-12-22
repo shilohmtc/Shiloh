@@ -94,7 +94,7 @@ test('synthetic SQL: default closure, explicit reopening, full duration, conflic
       INSERT INTO staff VALUES(1,'Synthetic','active','regular');
       CREATE TABLE services(id bigint,name text,status text,duration_minutes int,processing_time_minutes int,extra_time_minutes int);
       INSERT INTO services VALUES(1,'Synthetic treatment','active',60,15,15);
-      CREATE TABLE staff_services(staff_id bigint,service_id bigint); INSERT INTO staff_services VALUES(1,1);
+      CREATE TABLE staff_services(staff_id bigint,service_id bigint,new_bookings boolean NOT NULL DEFAULT true,booking_revision uuid NOT NULL DEFAULT gen_random_uuid()); INSERT INTO staff_services VALUES(1,1);
       CREATE TABLE staff_working_hours(staff_id bigint,location_id bigint,day_of_week int,active boolean,starts_local time,ends_local time);
       CREATE TABLE staff_recurring_day_closures(staff_id bigint,location_id bigint,day_of_week int);
       CREATE TABLE staff_schedule_exceptions(staff_id bigint,location_id bigint,exception_date date,exception_type text,starts_local time,ends_local time);

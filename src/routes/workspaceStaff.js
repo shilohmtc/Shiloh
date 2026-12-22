@@ -104,6 +104,7 @@ function createWorkspaceStaffDetailHandler({
   accessService = workspaceStaffAccess,
   accessPolicyService = workspaceStaffAccessPolicy,
   clientAccessService = workspaceClients,
+  bookingService = require('../services/workspaceServices'),
   renderPage = renderStaffDetailPage,
   renderUnavailable = renderStaffUnavailablePage,
   staffAccessPath = '/calendar/staff',
@@ -116,6 +117,9 @@ function createWorkspaceStaffDetailHandler({
       const model = await service.getStaffDetail({ adminId, staffId: req.params?.id });
       try { model.accessManageAllowed = Boolean(await accessService.resolveManageAccess(adminId)); }
       catch (_error) { model.accessManageAllowed = false; }
+      if (model.manageAllowed && model.staff?.resource_type === 'practitioner' && model.staff.status === 'active') {
+        model.bookingPairs = await bookingService.bookingPairs({adminId,staffId:model.staff.id});
+      }
       model.accessPolicy = null;
       if (model.accessManageAllowed && model.access) {
         try {

@@ -333,7 +333,7 @@ async function processAdminBookingUpdateMessage(sender, text) {
     if (r.rowCount !== 1) return { handled: true, admin, reply: 'Send the exact name of one active practitioner.' };
     const st = r.rows[0];
     if (!privileged(admin) && Number(admin.staff_id) !== Number(st.id)) return { handled: true, admin, reply: "You can only manage bookings inside your own practitioner scope." };
-    for (const svc of a.services) { const ok = await pool.query(`SELECT 1 FROM staff_services WHERE staff_id=$1 AND service_id=$2`, [st.id, svc.service_id]); if (!ok.rowCount) return { handled: true, admin, reply: `${st.display_name} is not authorized for ${svc.name || svc.service_name_snapshot}.` }; }
+    for (const svc of a.services) { const ok = await pool.query(`SELECT 1 FROM staff_services WHERE new_bookings AND staff_id=$1 AND service_id=$2`, [st.id, svc.service_id]); if (!ok.rowCount) return { handled: true, admin, reply: `${st.display_name} is not authorized for ${svc.name || svc.service_name_snapshot}.` }; }
     const problem = await validateWindow(a, st.id, st.display_name, a.starts_at, a.ends_at); if (problem) return { handled: true, admin, reply: problem };
     await transaction(async (db) => { await db.query(`DELETE FROM appointment_staff WHERE appointment_id=$1`, [a.id]); await db.query(`INSERT INTO appointment_staff(appointment_id,staff_id,position,staff_name_snapshot) VALUES($1,$2,1,$3)`, [a.id, st.id, st.display_name]); });
     const after = await loadAppointment(admin, a.id); await audit(admin, a.id, 'appointment.staff_updated', { from: a.staff.map((x) => x.display_name || x.staff_name_snapshot), to: st.display_name }); sessions.set(k, { step: 'menu', appointmentId: a.id });

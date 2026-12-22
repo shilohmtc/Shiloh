@@ -106,7 +106,7 @@ function createCalendarRetrospectiveBookingService({
     const admin = await resolveOperator(adminId);
     const result = await db.query(`SELECT st.id staff_id,st.display_name staff_name,sv.id service_id,sv.name service_name,
       sv.duration_minutes,sv.processing_time_minutes,sv.extra_time_minutes,sv.price,sv.variable_price,
-      visibility.owner_staff_id private_owner_staff_id FROM staff st JOIN staff_services ss ON ss.staff_id=st.id
+      visibility.owner_staff_id private_owner_staff_id FROM staff st JOIN staff_services ss ON ss.new_bookings AND ss.staff_id=st.id
       JOIN services sv ON sv.id=ss.service_id LEFT JOIN service_visibility_policies visibility
       ON visibility.service_id=sv.id AND visibility.visibility_scope='tenant_private'
       WHERE st.status='active' AND sv.status='active' ORDER BY sv.name,st.display_name`);
@@ -163,7 +163,7 @@ function createCalendarRetrospectiveBookingService({
               sv.duration_minutes, sv.price, sv.variable_price,
               visibility.owner_staff_id AS private_owner_staff_id
          FROM staff st
-         JOIN staff_services ss ON ss.staff_id=st.id
+         JOIN staff_services ss ON ss.new_bookings AND ss.staff_id=st.id
          JOIN services sv ON sv.id=ss.service_id
          LEFT JOIN service_visibility_policies visibility
            ON visibility.service_id=sv.id AND visibility.visibility_scope='tenant_private'

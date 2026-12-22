@@ -359,7 +359,7 @@ function createCalendarOperationalMutationService({
     const mapped = await client.query(
       `SELECT service_id
          FROM staff_services
-        WHERE staff_id=$1 AND service_id=ANY($2::bigint[])
+        WHERE new_bookings AND staff_id=$1 AND service_id=ANY($2::bigint[])
         ORDER BY service_id`,
       [destinationId, serviceIds]
     );

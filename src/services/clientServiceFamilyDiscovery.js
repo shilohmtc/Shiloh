@@ -60,7 +60,7 @@ async function listFamilyServices(family) {
     SELECT DISTINCT s.id, s.name, s.duration_minutes, s.processing_time_minutes,
            s.extra_time_minutes, s.price, s.display_price, s.display_order
       FROM services s
-      JOIN staff_services ss ON ss.service_id = s.id
+      JOIN staff_services ss ON ss.new_bookings AND ss.service_id = s.id
       JOIN staff st ON st.id = ss.staff_id
       LEFT JOIN service_categories sc ON sc.id = s.category_id
      WHERE s.status = 'active'
@@ -79,7 +79,7 @@ async function findFamilyService(family, serviceId) {
   const result = await pool.query(`
     SELECT DISTINCT s.id, s.name
       FROM services s
-      JOIN staff_services ss ON ss.service_id = s.id
+      JOIN staff_services ss ON ss.new_bookings AND ss.service_id = s.id
       JOIN staff st ON st.id = ss.staff_id
       LEFT JOIN service_categories sc ON sc.id = s.category_id
      WHERE s.id = $1
@@ -99,7 +99,7 @@ async function listFamilyEligiblePractitioners(family, serviceId) {
   const result = await pool.query(`
     SELECT st.id, st.display_name
       FROM staff st
-      JOIN staff_services ss ON ss.staff_id = st.id
+      JOIN staff_services ss ON ss.new_bookings AND ss.staff_id = st.id
       JOIN services s ON s.id = ss.service_id
      WHERE s.id = $1
        AND s.status = 'active'

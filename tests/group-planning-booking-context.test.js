@@ -11,7 +11,7 @@ async function setup(t) {
   const original = f.standardBooking.resolveOperator;
   f.standardBooking.resolveOperator = async () => ({ ...(await original()), business_role: 'owner', permissions: { 'client:lookup': true } });
   await f.sql.exec(fs.readFileSync(path.join(__dirname, '../migrations/163_client_planning_requests.sql'), 'utf8'));
-  await f.sql.exec(`ALTER TABLE appointment_services ADD COLUMN id bigserial;
+  await f.sql.exec(`ALTER TABLE appointment_services ADD COLUMN IF NOT EXISTS id bigserial;
     INSERT INTO crm_v2_clients(id,name,normalized_mobile,source) VALUES(201,'Synthetic Organiser','27810000201','test');
     INSERT INTO crm_v2_client_relationships(client_id,relationship_type,source) VALUES(201,'clinic','test');
     INSERT INTO client_planning_requests(id,submission_key,payload_digest,crm_v2_client_id,request_kind,service_detail,guest_count,preferred_date,special_occasion)

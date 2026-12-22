@@ -116,6 +116,7 @@ function createWorkspaceServiceDetailHandler({
     if (!isWorkspaceServicesEnabled(env)) return res.status(404).type('text/plain').send('Not Found');
     try {
       const model = await service.getServiceDetail({ adminId: req.staffBrowserSession?.adminId, serviceId: req.params?.id });
+      if (service.bookingPairs) model.bookingPairs = await service.bookingPairs({adminId:req.staffBrowserSession?.adminId,serviceId:model.service.id});
       return res.status(200).type('html').send(renderPage(
         model,
         await detailPageOptions(req, service, clientAccessService, staffAccessService, staffAccessPath)

@@ -18,7 +18,7 @@ test('database guard prevents crafted or alternate admin booking paths from esca
 });
 
 test('final booking still revalidates staff-service eligibility before production write', () => {
-  assert.match(booking, /SELECT 1 FROM staff_services WHERE staff_id = \$1 AND service_id = \$2 LIMIT 1/);
+  assert.match(booking, /SELECT 1 FROM staff_services WHERE new_bookings AND staff_id = \$1 AND service_id = \$2 LIMIT 1/);
   assert.match(booking, /eligibility_changed/);
 });
 

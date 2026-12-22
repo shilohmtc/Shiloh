@@ -183,7 +183,7 @@ async function loadServiceContext(appointmentId, serviceId) {
 async function validateServiceCandidate(context) {
   const target = context.target;
   if (Number(target.id) === Number(context.current_service_id)) return { ok: false, reason: 'That service is already booked.' };
-  const mapped = await pool.query(`SELECT 1 FROM staff_services WHERE staff_id=$1 AND service_id=$2`, [context.staff_id, target.id]);
+  const mapped = await pool.query(`SELECT 1 FROM staff_services WHERE new_bookings AND staff_id=$1 AND service_id=$2`, [context.staff_id, target.id]);
   if (!mapped.rowCount) return { ok: false, reason: `${context.staff_name} is not authorized for ${target.name}.` };
 
   if (target.package_id) {

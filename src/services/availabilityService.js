@@ -57,7 +57,7 @@ async function listAvailableSlots({
   }
 
   const eligible = await pool.query(
-    `SELECT 1 FROM staff_services WHERE staff_id = $1 AND service_id = $2 LIMIT 1`,
+    `SELECT 1 FROM staff_services WHERE new_bookings AND staff_id = $1 AND service_id = $2 LIMIT 1`,
     [staffId, serviceId]
   );
   if (!eligible.rowCount) return { status: 'not_eligible', slots: [], resource };

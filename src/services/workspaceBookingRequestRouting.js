@@ -137,7 +137,7 @@ async function rawUnresolvedRows(db, scope) {
            AND NOT EXISTS(
              SELECT 1 FROM appointment_services booked
              LEFT JOIN services service ON service.id=booked.service_id
-             LEFT JOIN staff_services mapping ON mapping.service_id=booked.service_id AND mapping.staff_id=candidate.id
+             LEFT JOIN staff_services mapping ON mapping.new_bookings AND mapping.service_id=booked.service_id AND mapping.staff_id=candidate.id
              WHERE booked.appointment_id=a.id
                AND (service.status IS DISTINCT FROM 'active' OR mapping.staff_id IS NULL)
            )

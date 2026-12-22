@@ -119,7 +119,7 @@ async function listClientBookableCategories() {
            sc.display_order,
            COUNT(DISTINCT s.id)::int AS service_count
       FROM services s
-      JOIN staff_services ss ON ss.service_id = s.id
+      JOIN staff_services ss ON ss.new_bookings AND ss.service_id = s.id
       JOIN staff st ON st.id = ss.staff_id
       LEFT JOIN service_categories sc ON sc.id = s.category_id
      WHERE s.status = 'active'
@@ -146,7 +146,7 @@ async function listClientBookableServices() {
            COALESCE(sc.name, 'Services') AS category_name,
            sc.display_order AS category_order, s.display_order
       FROM services s
-      JOIN staff_services ss ON ss.service_id = s.id
+      JOIN staff_services ss ON ss.new_bookings AND ss.service_id = s.id
       JOIN staff st ON st.id = ss.staff_id
       LEFT JOIN service_categories sc ON sc.id = s.category_id
      WHERE s.status = 'active'
@@ -166,7 +166,7 @@ async function listServicesForCategory(categoryId) {
            COALESCE(sc.name, 'Services') AS category_name,
            sc.display_order AS category_order, s.display_order
       FROM services s
-      JOIN staff_services ss ON ss.service_id = s.id
+      JOIN staff_services ss ON ss.new_bookings AND ss.service_id = s.id
       JOIN staff st ON st.id = ss.staff_id
       LEFT JOIN service_categories sc ON sc.id = s.category_id
      WHERE COALESCE(sc.id, 0) = $1
@@ -189,7 +189,7 @@ async function listSqtBioMicroneedlingServices() {
            COALESCE(sc.name, 'Services') AS category_name,
            sc.display_order AS category_order, s.display_order
       FROM services s
-      JOIN staff_services ss ON ss.service_id = s.id
+      JOIN staff_services ss ON ss.new_bookings AND ss.service_id = s.id
       JOIN staff st ON st.id = ss.staff_id
       LEFT JOIN service_categories sc ON sc.id = s.category_id
      WHERE LOWER(REGEXP_REPLACE(COALESCE(sc.name, ''), '^[[:space:]]*[0-9]+[.][[:space:]]*', '')) = 'sqt biomicroneedling'
@@ -209,7 +209,7 @@ async function listServicesForPractitioner(practitionerId) {
            COALESCE(sc.name, 'Services') AS category_name,
            sc.display_order AS category_order, s.display_order
       FROM services s
-      JOIN staff_services ss ON ss.service_id = s.id
+      JOIN staff_services ss ON ss.new_bookings AND ss.service_id = s.id
       JOIN staff st ON st.id = ss.staff_id
       LEFT JOIN service_categories sc ON sc.id = s.category_id
      WHERE st.id = $1
@@ -231,7 +231,7 @@ async function listEligiblePractitionersForService(serviceId) {
              ELSE 9
            END AS practitioner_order
       FROM staff st
-      JOIN staff_services ss ON ss.staff_id = st.id
+      JOIN staff_services ss ON ss.new_bookings AND ss.staff_id = st.id
       JOIN services s ON s.id = ss.service_id
      WHERE s.id = $1
        AND s.status = 'active'
@@ -408,7 +408,7 @@ async function findClientBookableService(id) {
   const result = await pool.query(`
     SELECT DISTINCT s.id, s.name
       FROM services s
-      JOIN staff_services ss ON ss.service_id = s.id
+      JOIN staff_services ss ON ss.new_bookings AND ss.service_id = s.id
       JOIN staff st ON st.id = ss.staff_id
      WHERE s.id = $1
        AND s.status = 'active'
@@ -437,7 +437,7 @@ async function practitionerEligibleForService(practitionerId, serviceName) {
   const result = await pool.query(`
     SELECT st.id, st.display_name, st.business_role
       FROM staff st
-      JOIN staff_services ss ON ss.staff_id = st.id
+      JOIN staff_services ss ON ss.new_bookings AND ss.staff_id = st.id
       JOIN services s ON s.id = ss.service_id
      WHERE st.id = $1
        AND LOWER(s.name) = LOWER($2)
@@ -454,7 +454,7 @@ async function serviceEligibleForPractitioner(serviceId, practitionerName) {
   const result = await pool.query(`
     SELECT s.id, s.name
       FROM services s
-      JOIN staff_services ss ON ss.service_id = s.id
+      JOIN staff_services ss ON ss.new_bookings AND ss.service_id = s.id
       JOIN staff st ON st.id = ss.staff_id
      WHERE s.id = $1
        AND LOWER(st.display_name) = LOWER($2)
