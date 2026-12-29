@@ -27,7 +27,7 @@ function sha256(file) {
 const { project, canonicalProfileConfig } = require('../src/services/workspaceStaffAccessProfiles');
 function staff() {
   return [project({ id: 21, staff_id: 41, display_name: 'Naomi', active: true, staff_status: 'active', business_role: 'employee_practitioner', calendar_scope: 'own_appointments', service_scope: 'own_services', permissions: canonicalProfileConfig('clinic_team_v1').permissions }),
-    project({ id: 31, staff_id: 51, display_name: 'Synthetic practitioner', active: true, staff_status: 'active', business_role: 'tenant_practitioner', calendar_scope: 'own_appointments', service_scope: 'own_services', permissions: canonicalProfileConfig('own_workspace_v1').permissions })];
+    project({ id: 31, staff_id: 51, display_name: 'Synthetic practitioner', active: true, staff_status: 'active', business_role: 'tenant_practitioner', calendar_scope: 'own_appointments', service_scope: 'own_services', permissions: { ...canonicalProfileConfig('own_workspace_v1').permissions, 'synthetic:protected': true } })];
 }
 
 async function main() {
@@ -102,6 +102,12 @@ async function main() {
     sessionService,
     service: staffService,
     accessService,
+    accessV2Service: {
+      async getPrincipal(args) {
+        const { person } = await profileService.get(args);
+        return { principal: { ...person, capabilities: [], preset: { label: person.profileLabel } } };
+      },
+    },
     profileService,
     clientAccessService: { async resolveAccess() { return {}; } },
   }));
@@ -161,7 +167,7 @@ async function main() {
       assert.equal(await page.locator('[data-access-toggle][role="switch"]').count(), people.find(person => person.id === 42).toggles.length);
       assert.equal(await page.getByRole('switch', { name: 'Manage Reception booking requests', exact: true }).getAttribute('aria-checked'), 'true');
       assert.equal(await page.getByRole('button', { name: 'Save changes', exact: true }).isVisible(), true);
-      assert.equal(await page.getByRole('link', { name: 'Open device setup', exact: true }).isVisible(), false);
+      assert.equal(await page.getByRole('link', { name: 'Open device setup', exact: true }).isVisible(), true);
       await page.locator('details.access-group > summary').filter({ hasText: /^Clinic reports & finance/ }).click();
       assert.equal(await page.getByText('Issue permitted payment refunds', { exact: true }).isVisible(), true);
       await page.screenshot({ path: path.join(OUT_DIR, viewport.name+'-administrator-access.png'), fullPage: true });
@@ -185,8 +191,40 @@ async function main() {
       const detailResponse = await page.goto(`${origin}/calendar/team/staff-access/31`, { waitUntil: 'networkidle' });
       assert.equal(detailResponse.status(), 200);
       assert.equal(await page.getByRole('heading', { name: 'Synthetic practitioner', exact: true }).isVisible(), true);
-      assert.equal(await page.getByText('Protected boundaries', { exact: true }).isVisible(), true);
-      await page.getByText('Protected boundaries', { exact: true }).click();
+      const summary = page.getByText('Advanced details', { exact: true });
+      const device = page.getByRole('link', { name: 'Open device setup', exact: true });
+      const before = JSON.stringify(people);
+      const writesBefore = toggleWrites;
+      for (const width of viewport.name === 'phone' ? [320, 360, 390] : [1440]) {
+        await page.setViewportSize({ width, height: viewport.height });
+        await page.evaluate(() => { document.documentElement.style.fontSize = '125%'; });
+        assert.equal(await summary.count(), 1);
+        assert.equal(await device.isVisible(), true);
+        assert.equal(await device.getAttribute('href'), '/calendar/team/workspace-access/31');
+        for (const label of ['Current enabled access', 'Additional protected access', 'Protected boundaries']) {
+          assert.equal(await page.getByText(label, { exact: true }).isVisible(), false);
+        }
+        await summary.focus();
+        for (const state of ['closed', 'open']) {
+          if (state === 'open') await summary.press('Enter');
+          assert.equal(await summary.evaluate(el => el.parentElement.open), state === 'open');
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+          await page.screenshot({ path: path.join(OUT_DIR, width+'-'+state+'.png'), fullPage: true });
+        }
+        for (const label of ['Current enabled access', 'Additional protected access', 'Protected boundaries']) {
+          assert.equal(await page.getByText(label, { exact: true }).isVisible(), true);
+        }
+        await summary.press('Space');
+        assert.equal(await summary.evaluate(el => el.parentElement.open), false);
+      }
+      await device.click();
+      assert.equal(page.url(), origin+'/calendar/team/workspace-access/31');
+      await page.getByRole('heading', { name: 'Staff sign-in', exact: true }).waitFor();
+      await page.goto(origin+'/calendar/team/staff-access/31', { waitUntil: 'networkidle' });
+      assert.equal(JSON.stringify(people), before);
+      assert.equal(toggleWrites, writesBefore);
+      await summary.click();
+
       assert.equal(await page.getByText('Cannot change Clinic Hours.', { exact: true }).isVisible(), true);
       assert.equal(await page.getByText('Cannot edit, cancel, reassign or delete another practitioner’s appointments.', { exact: true }).isVisible(), true);
       const switches = page.locator('[data-access-toggle][role="switch"]');
