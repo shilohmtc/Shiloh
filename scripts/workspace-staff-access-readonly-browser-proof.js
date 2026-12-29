@@ -363,8 +363,8 @@ async function main() {
         await poll(() => evaluate(cdp, "document.readyState==='complete' && !!document.querySelector('[data-workspace-staff-access]')"), Boolean);
         if (label !== 'access-list') {
           const collapsed = await evaluate(cdp, "Array.from(document.querySelectorAll('details.more-options')).every(detail=>!detail.open)");
-          assert.equal(collapsed, true, 'Recovery and protected boundaries start collapsed');
-          await evaluate(cdp, "Array.from(document.querySelectorAll('details.more-options')).find(detail=>detail.querySelector('summary')?.textContent==='Protected boundaries')?.querySelector('summary').click()");
+          assert.equal(collapsed, true, 'Advanced details start collapsed');
+          await evaluate(cdp, "Array.from(document.querySelectorAll('details.more-options')).find(detail=>detail.querySelector('summary')?.textContent==='Advanced details')?.querySelector('summary').click()");
         }
         const geometry = await evaluate(cdp, `({
           width:innerWidth,
